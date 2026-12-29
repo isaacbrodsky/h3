@@ -112,3 +112,6 @@ KML/res*centers.kml
 src/h3lib/include/h3api.h
 src/apps/benchmarks/benchmarkCountries.c
 h3-prof.trace
+
+# Python bytecode of the scripts
+__pycache__/

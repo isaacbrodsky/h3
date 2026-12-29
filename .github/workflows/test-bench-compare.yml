@@ -1,9 +1,16 @@
-name: test-bench-callgrind
+name: test-bench-compare
 
-# Compares the instructions each benchmark case executes before and after a
-# change, counted by Valgrind's Callgrind. The counts are repeatable on a
-# shared runner where times are not. This is a report in the job summary: it
-# does not fail when a count changes. See scripts/benchmark_callgrind.py.
+# Compares the performance of the library before and after a change: the
+# conformance digests, the time and the instructions of every benchmark case,
+# and the size of the library. See scripts/benchmark_compare.py.
+#
+# This is a report in the job summary. It does not fail when something gets
+# slower:
+#
+# - Times on a hosted runner differ by 10 to 30% between runs, so a time is
+#   only flagged when its median changes by 20%.
+# - Instruction counts are repeatable and are flagged at 1%. To make them a
+#   gate, add --fail-on-increase to the command below.
 
 on:
   push:
@@ -15,9 +22,10 @@ permissions:
   contents: read
 
 jobs:
-  callgrind:
-    name: Instruction counts ${{ matrix.compiler }}
+  compare:
+    name: Compare benchmarks ${{ matrix.compiler }}
     runs-on: ubuntu-latest
+    timeout-minutes: 60
     env:
       CC: ${{ matrix.compiler }}
 
@@ -37,7 +45,7 @@ jobs:
           sudo apt update
           sudo apt-get install valgrind
 
-      - name: Compare instruction counts
+      - name: Compare with the base revision
         env:
           # The pull request's base, or the commit before a push.
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
@@ -46,15 +54,18 @@ jobs:
             echo "No base revision to compare against." >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
-          scripts/benchmark_callgrind.py "$BASE" \
+          scripts/benchmark_compare.py "$BASE" \
             --out "$RUNNER_TEMP/benchmarks" \
             --markdown "$GITHUB_STEP_SUMMARY"
 
       - uses: actions/upload-artifact@v6
         with:
-          name: instruction-counts-${{ matrix.compiler }}
+          name: benchmark-comparison-${{ matrix.compiler }}
+          # base.txt and head.txt are the samples in the Go benchmark format,
+          # for `benchstat base.txt head.txt`.
           path: |
             ${{ runner.temp }}/benchmarks/report.*
-            ${{ runner.temp }}/benchmarks/instructions.json
-            ${{ runner.temp }}/benchmarks/*-instructions.txt
+            ${{ runner.temp }}/benchmarks/compare.json
+            ${{ runner.temp }}/benchmarks/base.txt
+            ${{ runner.temp }}/benchmarks/head.txt
           if-no-files-found: ignore

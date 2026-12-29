@@ -42,20 +42,27 @@ BEGIN_BENCHMARKS();
 
 H3Index *vertexes = calloc(6, sizeof(H3Index));
 
-BENCHMARK(cellToVertexes, 10000, { H3_EXPORT(cellToVertexes)(hex, vertexes); });
+BENCHMARK(cellToVertexes, 10000, {
+    H3_EXPORT(cellToVertexes)(hex, vertexes);
+    benchmarkUse(vertexes);
+});
 
-BENCHMARK(cellToVertexesPent, 10000,
-          { H3_EXPORT(cellToVertexes)(pentagon, vertexes); });
+BENCHMARK(cellToVertexesPent, 10000, {
+    H3_EXPORT(cellToVertexes)(pentagon, vertexes);
+    benchmarkUse(vertexes);
+});
 
 BENCHMARK(cellToVertexesRing, 10000, {
     for (int i = 0; i < ring2Count; i++) {
         H3_EXPORT(cellToVertexes)(ring2[i], vertexes);
+        benchmarkUse(vertexes);
     }
 });
 
 BENCHMARK(cellToVertexesRingPent, 10000, {
     for (int i = 0; i < ring2PentCount; i++) {
         H3_EXPORT(cellToVertexes)(ring2Pent[i], vertexes);
+        benchmarkUse(vertexes);
     }
 });
 

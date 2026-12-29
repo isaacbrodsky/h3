@@ -137,7 +137,7 @@ make
 make benchmarks
 ```
 
-To compare the number of instructions each benchmark executes in the working tree and in another revision, which is repeatable where timings are not, run `scripts/benchmark_callgrind.py <revision>` (requires Valgrind). See the [testing documentation](./website/docs/core-library/testing.md#instruction-counts).
+To measure the effect of a change, run `scripts/benchmark_compare.py <revision>`, which compares the working tree against that revision: results, time and instructions per benchmark case, and library size. See the [testing documentation](./website/docs/core-library/testing.md#benchmarks).
 
 #### Documentation
 

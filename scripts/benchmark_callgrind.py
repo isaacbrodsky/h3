@@ -192,19 +192,18 @@ def benchmark_sources(pattern):
     return sources
 
 
-def compile_program(side, source, cflags):
-    """Compiles one program of this working tree against the side's library.
+def compile_against(side, source, cflags, target):
+    """Compiles a program of this working tree against the side's library.
 
     Returns None, or the compiler's message if the program does not build,
     which happens when it uses something the side's library does not have.
     """
-    # The parts of applib that benchmark programs are linked with in
-    # CMakeLists.txt (APP_SOURCE_FILES).
+    # The parts of applib that programs are linked with in CMakeLists.txt
+    # (APP_SOURCE_FILES).
     support = [
         ROOT / "src/apps/applib/lib" / name
         for name in ("args.c", "kml.c", "utility.c")
     ]
-    target = side.bin / source.stem
     command = (
         [side.compiler]
         + OPTIMIZATION_FLAGS
@@ -222,8 +221,16 @@ def compile_program(side, source, cflags):
     )
     if result.returncode != 0:
         return result.stdout.strip().splitlines()[0] if result.stdout else "failed"
-    side.programs[source.stem] = target
     return None
+
+
+def compile_program(side, source, cflags):
+    """Compiles one benchmark program; returns None or why it failed."""
+    target = side.bin / source.stem
+    failure = compile_against(side, source, cflags, target)
+    if not failure:
+        side.programs[source.stem] = target
+    return failure
 
 
 def prepare(side, sources, compiler, cflags, jobs):

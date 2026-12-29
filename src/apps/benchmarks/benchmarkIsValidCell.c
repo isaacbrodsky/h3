@@ -49,9 +49,11 @@ CellArray pentagonSetup(int parentRes, int childRes, int nullEvery) {
 
 static inline void runValidation(const CellArray ca) {
     // Apply `isValidCell` to every element of `ca.cells`.
+    int numValid = 0;
     for (int64_t i = 0; i < ca.N; i++) {
-        H3_EXPORT(isValidCell)(ca.cells[i]);
+        numValid += H3_EXPORT(isValidCell)(ca.cells[i]);
     }
+    benchmarkUse(&numValid);
 }
 
 CellArray ca;

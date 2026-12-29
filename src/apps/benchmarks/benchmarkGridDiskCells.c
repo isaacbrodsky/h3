@@ -30,15 +30,39 @@ if (H3_EXPORT(maxGridDiskSize)(40, &outSz)) {
 }
 H3Index *out = calloc(outSz, sizeof(H3Index));
 
-BENCHMARK(gridDisk10, 10000, { H3_EXPORT(gridDisk)(hex, 10, out); });
-BENCHMARK(gridDisk20, 10000, { H3_EXPORT(gridDisk)(hex, 20, out); });
-BENCHMARK(gridDisk30, 10000, { H3_EXPORT(gridDisk)(hex, 30, out); });
-BENCHMARK(gridDisk40, 10000, { H3_EXPORT(gridDisk)(hex, 40, out); });
+BENCHMARK(gridDisk10, 10000, {
+    H3_EXPORT(gridDisk)(hex, 10, out);
+    benchmarkUse(out);
+});
+BENCHMARK(gridDisk20, 10000, {
+    H3_EXPORT(gridDisk)(hex, 20, out);
+    benchmarkUse(out);
+});
+BENCHMARK(gridDisk30, 10000, {
+    H3_EXPORT(gridDisk)(hex, 30, out);
+    benchmarkUse(out);
+});
+BENCHMARK(gridDisk40, 10000, {
+    H3_EXPORT(gridDisk)(hex, 40, out);
+    benchmarkUse(out);
+});
 
-BENCHMARK(gridDiskPentagon10, 500, { H3_EXPORT(gridDisk)(pentagon, 10, out); });
-BENCHMARK(gridDiskPentagon20, 500, { H3_EXPORT(gridDisk)(pentagon, 20, out); });
-BENCHMARK(gridDiskPentagon30, 50, { H3_EXPORT(gridDisk)(pentagon, 30, out); });
-BENCHMARK(gridDiskPentagon40, 10, { H3_EXPORT(gridDisk)(pentagon, 40, out); });
+BENCHMARK(gridDiskPentagon10, 500, {
+    H3_EXPORT(gridDisk)(pentagon, 10, out);
+    benchmarkUse(out);
+});
+BENCHMARK(gridDiskPentagon20, 500, {
+    H3_EXPORT(gridDisk)(pentagon, 20, out);
+    benchmarkUse(out);
+});
+BENCHMARK(gridDiskPentagon30, 50, {
+    H3_EXPORT(gridDisk)(pentagon, 30, out);
+    benchmarkUse(out);
+});
+BENCHMARK(gridDiskPentagon40, 10, {
+    H3_EXPORT(gridDisk)(pentagon, 40, out);
+    benchmarkUse(out);
+});
 
 free(out);
 

@@ -22,6 +22,7 @@ H3Index pent2 = 0x820807fffffffff;  // res 2 pentagon
 void exhaustGosper(H3Index cell, int childRes) {
     IterEdgesGosper iter = iterInitGosper(cell, childRes);
     while (iter.e) iterStepGosper(&iter);
+    benchmarkUse(&iter);
 }
 
 BEGIN_BENCHMARKS();

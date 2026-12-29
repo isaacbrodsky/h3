@@ -1,5 +1,5 @@
 /*
- * Copyright 2017 Uber Technologies, Inc.
+ * Copyright 2017, 2026 Uber Technologies, Inc.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -15,59 +15,48 @@
  */
 /** @file benchmark.h
  * @brief Benchmark harness functions and macros.
+ *
+ * A benchmark program is a list of cases between BEGIN_BENCHMARKS() and
+ * END_BENCHMARKS(). Each case is a block of code to time:
+ *
+ *     BENCHMARK(cellToLatLng, 10000, {
+ *         H3_EXPORT(cellToLatLng)(cell, &out);
+ *         benchmarkUse(&out);
+ *     });
+ *
+ * By default the harness finds how many iterations of the block take about
+ * 50 milliseconds, then times that many iterations 10 times. Each of those
+ * samples is printed as a line of the Go benchmark format
+ * (https://go.dev/design/14313-benchmark-format), which tools such as
+ * benchstat compare:
+ *
+ *     BenchmarkCellToLatLng 268435 184.32 ns/op
+ *
+ * A line starting with `#` follows each case with the median, minimum and
+ * maximum of its samples, for reading without a tool.
+ *
+ * The number given to BENCHMARK is used when the amount of work has to be
+ * the same in every run, as when instructions are counted instead of time:
+ * with `--iterations-divisor N` each case runs once, for 1/N of that number
+ * of iterations.
+ *
+ * Run a benchmark program with `--help` for its options.
  */
 
 #ifndef BENCHMARK_H
 #define BENCHMARK_H
 
+#include <limits.h>
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
-#define MICROSECONDS_PER_SECOND 1E6
-#define NANOSECONDS_PER_SECOND 1E9
-#define NANOSECONDS_PER_MICROSECOND 1E3
-
 #ifdef _WIN32
-
 #define NOGDI
 #include <Windows.h>
-
-#define START_TIMER                   \
-    LARGE_INTEGER start;              \
-    LARGE_INTEGER freq;               \
-    QueryPerformanceFrequency(&freq); \
-    QueryPerformanceCounter(&start)
-
-#define END_TIMER(var)                                                       \
-    LARGE_INTEGER end;                                                       \
-    QueryPerformanceCounter(&end);                                           \
-    const long double var = ((long double)(end.QuadPart - start.QuadPart)) / \
-                            freq.QuadPart * MICROSECONDS_PER_SECOND
-
-#else  // !defined(_WIN32)
-
+#else
 #include <time.h>
-
-#define START_TIMER        \
-    struct timespec start; \
-    clock_gettime(CLOCK_MONOTONIC, &start)
-
-#define END_TIMER(var)                                                \
-    struct timespec end;                                              \
-    clock_gettime(CLOCK_MONOTONIC, &end);                             \
-    struct timespec elapsed;                                          \
-    elapsed.tv_nsec = end.tv_nsec - start.tv_nsec;                    \
-    elapsed.tv_sec = end.tv_sec - start.tv_sec;                       \
-    if (elapsed.tv_nsec < 0) {                                        \
-        elapsed.tv_sec--;                                             \
-        elapsed.tv_nsec = NANOSECONDS_PER_SECOND + elapsed.tv_nsec;   \
-    }                                                                 \
-    const long double var =                                           \
-        (elapsed.tv_sec * NANOSECONDS_PER_SECOND + elapsed.tv_nsec) / \
-        NANOSECONDS_PER_MICROSECOND
-
 #endif
 
 #if defined(__GNUC__) || defined(__clang__)
@@ -77,6 +66,39 @@
 #else
 #define BENCHMARK_NOINLINE
 #endif
+
+/** Samples kept for the summary line of a case. More are still printed. */
+#define BENCHMARK_MAX_SUMMARY_SAMPLES 1000
+
+/** State of the case that is running. */
+typedef struct {
+    const char *name;
+    /** Iterations in the next run of the case's block. */
+    int iterations;
+    /** Whether the number of iterations is still being worked out. */
+    int calibrating;
+    /** Samples left to take. */
+    int samplesLeft;
+    /** Samples taken, and their times in nanoseconds per iteration. */
+    int numSamples;
+    double samples[BENCHMARK_MAX_SUMMARY_SAMPLES];
+    /** When the current run of the block started. */
+    double start;
+} BenchmarkCase;
+
+/** Samples taken of each case (`--samples`). */
+static int benchmarkSamples = 10;
+/** Time one sample should take, in nanoseconds (`--sample-ms`). */
+static double benchmarkSampleNanos = 50E6;
+/**
+ * If not 0, every case runs once, for its number of iterations divided by
+ * this (`--iterations-divisor`).
+ */
+static int benchmarkIterationsDivisor = 0;
+/** If set, only cases whose name contains this run (`--filter`). */
+static const char *benchmarkFilter = NULL;
+/** Whether to print the names of the cases without running them. */
+static int benchmarkListOnly = 0;
 
 /**
  * Number of benchmark cases currently running. Only written by the two
@@ -100,50 +122,234 @@ static BENCHMARK_NOINLINE void benchmarkCaseEnd(void) {
     benchmarkCasesRunning--;
 }
 
-/** Every case runs its number of iterations divided by this. */
-static int benchmarkIterationsDivisor = 1;
-
+#if defined(__GNUC__) || defined(__clang__)
 /**
- * Reads the command line of a benchmark program. The only option is
- * `--iterations-divisor N`, which runs 1/N of the iterations of each case
- * (at least one). Use it to shorten a run under a tool such as Callgrind,
- * where the number of instructions per iteration does not depend on how
- * many iterations run.
+ * Makes the compiler treat the object `ptr` points to as read, so that the
+ * code computing it cannot be removed as unused. Costs nothing at run time.
+ * Call it on every result of a benchmark's block.
  */
-static void benchmarkParseArgs(int argc, char *argv[]) {
+static inline void benchmarkUse(const void *ptr) {
+    __asm__ volatile("" : : "g"(ptr) : "memory");
+}
+#else
+static const void *volatile benchmarkUsed;
+/**
+ * Makes the compiler treat the object `ptr` points to as used, so that the
+ * code computing it cannot be removed. Call it on every result of a
+ * benchmark's block.
+ */
+static inline void benchmarkUse(const void *ptr) { benchmarkUsed = ptr; }
+#endif
+
+/** Nanoseconds on a clock that only moves forward. */
+static inline double benchmarkNow(void) {
+#ifdef _WIN32
+    LARGE_INTEGER count;
+    LARGE_INTEGER frequency;
+    QueryPerformanceFrequency(&frequency);
+    QueryPerformanceCounter(&count);
+    return (double)count.QuadPart / (double)frequency.QuadPart * 1E9;
+#else
+    struct timespec now;
+    clock_gettime(CLOCK_MONOTONIC, &now);
+    return (double)now.tv_sec * 1E9 + (double)now.tv_nsec;
+#endif
+}
+
+static inline void benchmarkUsage(const char *program) {
+    fprintf(stderr,
+            "Usage: %s [options]\n"
+            "  --samples N             samples to take of each case "
+            "(default 10)\n"
+            "  --sample-ms MS          time one sample should take "
+            "(default 50)\n"
+            "  --iterations-divisor N  run each case once, for 1/N of the "
+            "iterations\n"
+            "                          it declares, so that every run does "
+            "the same work\n"
+            "  --filter TEXT           only run cases whose name contains "
+            "TEXT\n"
+            "  --list                  print the names of the cases and "
+            "exit\n",
+            program);
+}
+
+/** Reads the command line of a benchmark program. */
+static inline void benchmarkParseArgs(int argc, char *argv[]) {
     for (int a = 1; a < argc; a++) {
-        if (strcmp(argv[a], "--iterations-divisor") == 0 && a + 1 < argc) {
-            benchmarkIterationsDivisor = atoi(argv[++a]);
-            if (benchmarkIterationsDivisor < 1) {
-                fprintf(stderr, "--iterations-divisor must be at least 1\n");
-                exit(1);
-            }
+        const char *option = argv[a];
+        const char *value = a + 1 < argc ? argv[a + 1] : NULL;
+        int valid = 1;
+        if (strcmp(option, "--list") == 0) {
+            benchmarkListOnly = 1;
+        } else if (!value) {
+            valid = 0;
+        } else if (strcmp(option, "--samples") == 0) {
+            benchmarkSamples = atoi(value);
+            valid = benchmarkSamples >= 1;
+        } else if (strcmp(option, "--sample-ms") == 0) {
+            benchmarkSampleNanos = atof(value) * 1E6;
+            valid = benchmarkSampleNanos > 0;
+        } else if (strcmp(option, "--iterations-divisor") == 0) {
+            benchmarkIterationsDivisor = atoi(value);
+            valid = benchmarkIterationsDivisor >= 1;
+        } else if (strcmp(option, "--filter") == 0) {
+            benchmarkFilter = value;
         } else {
-            fprintf(stderr, "Usage: %s [--iterations-divisor N]\n", argv[0]);
-            exit(1);
+            valid = 0;
+        }
+        if (!valid) {
+            benchmarkUsage(argv[0]);
+            exit(strcmp(option, "--help") == 0 ? 0 : 1);
+        }
+        if (strcmp(option, "--list") != 0) {
+            a++;
         }
     }
+}
+
+/** Prints the name of a case as the Go benchmark format has it. */
+static inline void benchmarkPrintName(const char *name) {
+    char first = name[0];
+    if (first >= 'a' && first <= 'z') {
+        first = (char)(first - 'a' + 'A');
+    }
+    printf("Benchmark%c%s", first, name + 1);
+}
+
+/**
+ * Starts a case. Returns 0 if the case is not to be run.
+ * @param declaredIterations Iterations to run when every run has to do the
+ * same work.
+ */
+static inline int benchmarkCaseStart(BenchmarkCase *benchmarkCase,
+                                     const char *name, int declaredIterations) {
+    if (benchmarkFilter && !strstr(name, benchmarkFilter)) {
+        return 0;
+    }
+    if (benchmarkListOnly) {
+        printf("%s\n", name);
+        return 0;
+    }
+    benchmarkCase->name = name;
+    benchmarkCase->numSamples = 0;
+    if (benchmarkIterationsDivisor) {
+        benchmarkCase->iterations =
+            declaredIterations / benchmarkIterationsDivisor;
+        if (benchmarkCase->iterations < 1) {
+            benchmarkCase->iterations = 1;
+        }
+        benchmarkCase->calibrating = 0;
+        benchmarkCase->samplesLeft = 1;
+    } else {
+        benchmarkCase->iterations = 1;
+        benchmarkCase->calibrating = 1;
+        benchmarkCase->samplesLeft = benchmarkSamples;
+    }
+    return 1;
+}
+
+static inline int benchmarkCompareDoubles(const void *a, const void *b) {
+    const double x = *(const double *)a;
+    const double y = *(const double *)b;
+    return (x > y) - (x < y);
+}
+
+/** Prints the median, minimum and maximum of the samples of a case. */
+static inline void benchmarkPrintSummary(BenchmarkCase *benchmarkCase) {
+    const int n = benchmarkCase->numSamples;
+    double *samples = benchmarkCase->samples;
+    if (n < 2) {
+        return;
+    }
+    qsort(samples, n, sizeof(double), benchmarkCompareDoubles);
+    const double median =
+        n % 2 ? samples[n / 2] : (samples[n / 2 - 1] + samples[n / 2]) / 2;
+    printf("# %s: median %.2f ns/op, min %.2f, max %.2f, %d samples\n",
+           benchmarkCase->name, median, samples[0], samples[n - 1], n);
+}
+
+/**
+ * Returns whether the block of the case is to be run once more, and if so
+ * starts timing it.
+ */
+static inline int benchmarkSampleStart(BenchmarkCase *benchmarkCase) {
+    if (benchmarkCase->samplesLeft < 1) {
+        benchmarkPrintSummary(benchmarkCase);
+        fflush(stdout);
+        return 0;
+    }
+    benchmarkCase->start = benchmarkNow();
+    return 1;
+}
+
+/** Stops timing a run of the block of a case, and records it. */
+static inline void benchmarkSampleEnd(BenchmarkCase *benchmarkCase) {
+    const double elapsed = benchmarkNow() - benchmarkCase->start;
+    const double iterations = benchmarkCase->iterations;
+
+    if (benchmarkCase->calibrating) {
+        double next;
+        if (elapsed < benchmarkSampleNanos / 2 &&
+            benchmarkCase->iterations < INT_MAX) {
+            // Too short to tell how many iterations a sample needs. Aim past
+            // the sample time, at most 100 times more iterations at once.
+            double scale =
+                elapsed > 0 ? 1.2 * benchmarkSampleNanos / elapsed : 100;
+            scale = scale > 100 ? 100 : scale < 2 ? 2 : scale;
+            next = ceil(iterations * scale);
+        } else {
+            benchmarkCase->calibrating = 0;
+            next = floor(iterations * benchmarkSampleNanos / elapsed + 0.5);
+        }
+        next = next < 1 ? 1 : next > INT_MAX ? INT_MAX : next;
+        if (benchmarkCase->calibrating || next != iterations) {
+            benchmarkCase->iterations = (int)next;
+            return;
+        }
+        // This run had the number of iterations of a sample, so it is one.
+    }
+
+    const double nanosPerIteration = elapsed / iterations;
+    if (benchmarkCase->numSamples < BENCHMARK_MAX_SUMMARY_SAMPLES) {
+        benchmarkCase->samples[benchmarkCase->numSamples++] = nanosPerIteration;
+    }
+    benchmarkCase->samplesLeft--;
+    benchmarkPrintName(benchmarkCase->name);
+    printf(" %d %.2f ns/op\n", benchmarkCase->iterations, nanosPerIteration);
 }
 
 #define BEGIN_BENCHMARKS()             \
     int main(int argc, char *argv[]) { \
         benchmarkParseArgs(argc, argv);
-#define BENCHMARK(NAME, ITERATIONS, BODY)                                      \
-    do {                                                                       \
-        const int iterations = (ITERATIONS) / benchmarkIterationsDivisor > 0   \
-                                   ? (ITERATIONS) / benchmarkIterationsDivisor \
-                                   : 1;                                        \
-        const char *name = #NAME;                                              \
-        START_TIMER;                                                           \
-        benchmarkCaseBegin();                                                  \
-        for (int i = 0; i < iterations; i++) {                                 \
-            BODY;                                                              \
-        }                                                                      \
-        benchmarkCaseEnd();                                                    \
-        END_TIMER(duration);                                                   \
-        printf("\t-- %s: %Lf microseconds per iteration (%d iterations)\n",    \
-               name, (duration / iterations), iterations);                     \
+
+/**
+ * A benchmark case whose name is a string, which may be made at run time.
+ * Give parameters in the name as `/key=value`, for example
+ * "latLngToCell/res=9", so that tools can group cases by them.
+ *
+ * BODY may use `i`, the number of the iteration, counted from 0.
+ */
+#define BENCHMARK_NAMED(NAME, ITERATIONS, BODY)                         \
+    do {                                                                \
+        static BenchmarkCase benchmarkCase;                             \
+        if (benchmarkCaseStart(&benchmarkCase, (NAME), (ITERATIONS))) { \
+            while (benchmarkSampleStart(&benchmarkCase)) {              \
+                const int iterations = benchmarkCase.iterations;        \
+                benchmarkCaseBegin();                                   \
+                for (int i = 0; i < iterations; i++) {                  \
+                    BODY;                                               \
+                }                                                       \
+                benchmarkCaseEnd();                                     \
+                benchmarkSampleEnd(&benchmarkCase);                     \
+            }                                                           \
+        }                                                               \
     } while (0)
+
+/** A benchmark case named by an identifier. */
+#define BENCHMARK(NAME, ITERATIONS, BODY) \
+    BENCHMARK_NAMED(#NAME, ITERATIONS, BODY)
+
 #define END_BENCHMARKS() }
 
 #endif
