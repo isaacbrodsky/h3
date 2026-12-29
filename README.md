@@ -137,6 +137,8 @@ make
 make benchmarks
 ```
 
+To compare the number of instructions each benchmark executes in the working tree and in another revision, which is repeatable where timings are not, run `scripts/benchmark_callgrind.py <revision>` (requires Valgrind). See the [testing documentation](./website/docs/core-library/testing.md#instruction-counts).
+
 #### Documentation
 
 You can build developer documentation with `make docs` if Doxygen was installed when CMake was run. Index of the documentation will be `dev-docs/_build/html/index.html`.

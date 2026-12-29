@@ -1,0 +1,60 @@
+name: test-bench-callgrind
+
+# Compares the instructions each benchmark case executes before and after a
+# change, counted by Valgrind's Callgrind. The counts are repeatable on a
+# shared runner where times are not. This is a report in the job summary: it
+# does not fail when a count changes. See scripts/benchmark_callgrind.py.
+
+on:
+  push:
+    branches: [master, stable-*]
+  pull_request:
+    branches: [master, stable-*]
+
+permissions:
+  contents: read
+
+jobs:
+  callgrind:
+    name: Instruction counts ${{ matrix.compiler }}
+    runs-on: ubuntu-latest
+    env:
+      CC: ${{ matrix.compiler }}
+
+    strategy:
+      fail-fast: false
+      matrix:
+        compiler: [clang, gcc]
+
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          # The base revision is built from history.
+          fetch-depth: 0
+
+      - name: Install Valgrind
+        run: |
+          sudo apt update
+          sudo apt-get install valgrind
+
+      - name: Compare instruction counts
+        env:
+          # The pull request's base, or the commit before a push.
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          if ! git cat-file -e "$BASE^{commit}" 2>/dev/null; then
+            echo "No base revision to compare against." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          scripts/benchmark_callgrind.py "$BASE" \
+            --out "$RUNNER_TEMP/benchmarks" \
+            --markdown "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v6
+        with:
+          name: instruction-counts-${{ matrix.compiler }}
+          path: |
+            ${{ runner.temp }}/benchmarks/report.*
+            ${{ runner.temp }}/benchmarks/instructions.json
+            ${{ runner.temp }}/benchmarks/*-instructions.txt
+          if-no-files-found: ignore

@@ -44,6 +44,20 @@ H3 uses benchmarks to offer a comparison of the library's performance between re
 
 Benchmarks are automatically run on Linux x64 with Clang and GCC compilers for each commit in Github Actions.
 
+### Instruction counts
+
+Times measured on a shared machine vary from run to run, often by more than the change being measured. The number of instructions a benchmark executes does not, so it is used to detect that a change made a code path do more or less work:
+
+```
+scripts/benchmark_callgrind.py master
+```
+
+This builds the library at `master` and in the working tree with identical flags, compiles the benchmark programs of the working tree against both, and runs each once under [Callgrind](https://valgrind.org/docs/manual/cl-manual.html). It prints the instructions per iteration of every benchmark case for both, and the size of the library. A second revision can be given in place of the working tree. It needs Valgrind, so it runs on Linux.
+
+An instruction count shows that something changed. It does not show how much faster or slower the code is, because cache misses, branch mispredictions and slow instructions change the time without changing the count. A change to performance should be reported with timings as well.
+
+The same comparison runs for each pull request in Github Actions, against the base of the pull request, with Clang and GCC. The result is in the summary of the `test-bench-callgrind` job. It is a report and does not fail the job.
+
 ## Fuzzers
 
 H3 uses [fuzzers](https://github.com/uber/h3/tree/master/src/apps/fuzzers) to find novel inputs that crash or result in other undefined behavior.

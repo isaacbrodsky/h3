@@ -10,6 +10,7 @@ The public API of this library consists of the functions declared in file
 - Added `edgeToVertexes` to H3 CLI. (#1324)
 
 ### Changed
+- Added `scripts/benchmark_callgrind.py`, which compares the instructions each benchmark case executes in two revisions, and a CI job that reports it for each pull request. Benchmark programs accept `--iterations-divisor`.
 - `latLngToCell` is faster at finer resolutions: `_upAp7` and `_upAp7r` round with integer arithmetic instead of `lround`. (#1345)
 
 ### Fixed
