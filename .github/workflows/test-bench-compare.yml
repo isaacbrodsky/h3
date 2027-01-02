@@ -60,12 +60,9 @@ jobs:
 
       - uses: actions/upload-artifact@v6
         with:
-          name: benchmark-comparison-${{ matrix.compiler }}
-          # base.txt and head.txt are the samples in the Go benchmark format,
-          # for `benchstat base.txt head.txt`.
+          # The samples, in the Go benchmark format, for benchstat.
+          name: benchmark-samples-${{ matrix.compiler }}
           path: |
-            ${{ runner.temp }}/benchmarks/report.*
-            ${{ runner.temp }}/benchmarks/compare.json
             ${{ runner.temp }}/benchmarks/base.txt
             ${{ runner.temp }}/benchmarks/head.txt
           if-no-files-found: ignore

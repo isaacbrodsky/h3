@@ -71,7 +71,9 @@ A time means little on its own, and two runs of a benchmark made at different ti
 scripts/benchmark_compare.py master
 ```
 
-This compares `master` with the working tree. For both revisions the library is built with identical compiler flags. The benchmark programs themselves come from the current working tree. A second revision can be given in place of the working tree. The report has four parts:
+This compares `master` with the working tree. For both revisions the library is built with identical compiler flags. The benchmark programs themselves come from the current working tree. To compare two revisions with each other, without the working tree, give both on the command line, the base first: `scripts/benchmark_compare.py master my-branch`.
+
+The report has four parts:
 
 * **Output**: the [conformance generator](https://github.com/uber/h3/blob/master/dev-docs/conformance.md) runs with both libraries and what it writes is compared exactly, so that a change in speed is never shown without the change in results that may explain it. This covers the digests of the discrete results of every cell at coarse resolutions, and sampled results including coordinates. A difference in the last digits of a coordinate is reported too; the conformance tests decide whether it is within tolerance.
 * **Time**: the programs run alternately for the two libraries, 10 times each. For every case the report gives the median time of each, the change, a 95% confidence interval for the change, and the p-value of the Mann-Whitney U test (the same test benchstat uses).
@@ -81,12 +83,12 @@ This compares `master` with the working tree. For both revisions the library is 
 Read the time and the instruction count of a case together:
 
 * Times vary. On a hosted CI runner they differ by 10 to 30% between runs, so a time is only flagged when its median changes by at least 20% with p below 0.05. On a quiet machine smaller changes can be trusted; pass a lower `--time-threshold`, and more `--rounds` for a narrower interval. With 100 cases, about 5 have p below 0.05 by chance.
-* Instruction counts are flagged when they change by 1%. They indicate that a change in code happens, and can show that it is algorithmically performing less work. That said, instruction counts do NOT prove a branch is faster or slower. Other effects such as cache, branch prediction, and the speed of instructions can still dominate.
+* Instruction counts are flagged when they change by 1%. They indicate that a change in code happens, and can show that it is algorithmically performing less work. That said, instruction counts do not prove a branch is faster or slower. Other effects such as cache, branch prediction, and the speed of instructions can still dominate.
 * A case can get several percent faster or slower without executing different instructions, because a change elsewhere in the library moved its code to other addresses. If the time of a case changes and its instruction count does not, the change is unlikely to be one to rely on.
 
-In practice this is Linux only. This script requires Python 3.8 (no extra deps). `--no-instructions` skips Callgrind. The samples are saved as `base.txt` and `head.txt` in the Go benchmark format, and `benchstat base.txt head.txt` is added to the report if benchstat is installed. `scripts/benchmark_callgrind.py` runs the instruction counts alone, which takes about a minute.
+In practice this is Linux only. This script requires Python 3.8 (no extra dependencies). `--no-instructions` skips Callgrind. Builds are made in a temporary directory. `--out DIR` keeps them in `DIR`, along with the samples as `base.txt` and `head.txt` in the Go benchmark format, for `benchstat base.txt head.txt`. `scripts/benchmark_callgrind.py` runs the instruction counts alone, which takes about a minute.
 
-The comparison runs for each pull request in Github Actions, against the base of the pull request, with Clang and GCC. The result is in the summary of the `test-bench-compare` job. It is a report and does not fail the job.
+The comparison runs for each pull request in Github Actions, against the base of the pull request, with Clang and GCC. The result is in the summary of the `test-bench-compare` job.
 
 ## Fuzzers
 
