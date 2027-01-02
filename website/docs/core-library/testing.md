@@ -46,15 +46,19 @@ Benchmarks are automatically run on Linux x64 with Clang and GCC compilers for e
 
 ### Instruction counts
 
-Times measured on a shared machine vary from run to run, often by more than the change being measured. The number of instructions a benchmark executes does not, so it is used to detect that a change made a code path do more or less work:
+To compare the instructions each benchmark case executes in `master` and in the working tree, run:
 
 ```
 scripts/benchmark_callgrind.py master
 ```
 
-This builds the library at `master` and in the working tree with identical flags, compiles the benchmark programs of the working tree against both, and runs each once under [Callgrind](https://valgrind.org/docs/manual/cl-manual.html). It prints the instructions per iteration of every benchmark case for both, and the size of the library. A second revision can be given in place of the working tree. It needs Valgrind, so it runs on Linux.
+For both revisions the library is built with identical compiler flags. The benchmark programs themselves come from the current working tree. Both are run once under [Callgrind](https://valgrind.org/docs/manual/cl-manual.html), which counts instructions executed between the `benchmarkCaseBegin` and `benchmarkCaseEnd` markers of `benchmark.h`. (Not clock timing.) The script prints the instructions per iteration of every benchmark case for both, and the size of the library. A second revision can be given in place of the working tree.
 
-An instruction count shows that something changed. It does not show how much faster or slower the code is, because cache misses, branch mispredictions and slow instructions change the time without changing the count. A change to performance should be reported with timings as well.
+Instruction counts indicate that a change in code happens, and can show that it is algorithmically performing less work. That said, instruction counts do NOT prove a branch is faster or slower. Other effects such as cache, branch prediction, and the speed of instructions can still dominate.
+
+Counts are only comparable between two builds made on the same machine with the same C library, etc.
+
+In practice this is Linux only. This script requires Python 3.8 (no extra deps).
 
 The same comparison runs for each pull request in Github Actions, against the base of the pull request, with Clang and GCC. The result is in the summary of the `test-bench-callgrind` job. It is a report and does not fail the job.
 
