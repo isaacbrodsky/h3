@@ -20,11 +20,9 @@
 BASE and HEAD are git revisions. Without HEAD, the working tree is compared
 against BASE, uncommitted changes included.
 
-For each revision the library is built from that revision's sources with
-identical compiler flags. The benchmark programs are always the ones in this
-working tree, compiled against each library, so that both sides run the same
-cases with the same inputs and only the library differs. The report has four
-parts:
+For both revisions the library is built with identical compiler flags. The
+benchmark programs themselves come from the current working tree. The report
+has four parts:
 
 Output. The conformance generator (dev-docs/conformance.md) runs with both
 libraries and what it writes is compared, so that a change in speed is never
@@ -43,9 +41,13 @@ test, which is the chance of samples at least this different if the two
 libraries were equally fast. With 100 cases, about 5 have p < 0.05 by chance.
 
 Instructions. Each program runs once per side under Valgrind's Callgrind
-(see scripts/benchmark_callgrind.py). Counts are repeatable where times are
-not, so small changes can be detected, but they do not say how much time a
-change costs or saves.
+(see scripts/benchmark_callgrind.py), which counts instructions executed
+between the benchmarkCaseBegin and benchmarkCaseEnd markers of benchmark.h.
+(Not clock timing.) Instruction counts indicate that a change in code
+happens, and can show that it is algorithmically performing less work. That
+said, instruction counts do NOT prove a branch is faster or slower. Other
+effects such as cache, branch prediction, and the speed of instructions can
+still dominate.
 
 Size. The code and data of the two static libraries.
 
@@ -59,9 +61,8 @@ The samples are saved in the Go benchmark format as base.txt and head.txt
 under --out, for `benchstat base.txt head.txt`; if benchstat is installed
 its own comparison is added to the report.
 
-Needs git, cmake and a C compiler; valgrind unless --no-instructions; bash
-and sha256sum or shasum unless --no-conformance. Python 3.8 or later, no
-packages.
+In practice this is Linux only. This script requires Python 3.8 (no extra
+deps).
 """
 
 import argparse
