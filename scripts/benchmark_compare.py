@@ -79,9 +79,9 @@ from benchmark_callgrind import ROOT, BenchmarkError, log
 
 SAMPLE_LINE = re.compile(r"^Benchmark(\S+)\s+\d+\s+(\S+) ns/op")
 
-# Above this many samples in total, p-values and intervals come from the
-# normal approximation instead of the exact distribution.
-EXACT_LIMIT = 60
+# The most samples per side. The p-values and intervals are exact, which
+# takes longer with more samples.
+MAX_ROUNDS = 30
 CONFIDENCE = 0.95
 # A difference in time counts when its p-value is below this.
 ALPHA = 0.05
@@ -130,33 +130,16 @@ def doubled_ranks(values):
 
 
 def mann_whitney_p(base, head):
-    """Two-sided p-value of the Mann-Whitney U test.
-
-    Exact, ties included, up to EXACT_LIMIT samples; beyond that the normal
-    approximation with corrections for ties and continuity.
-    """
-    n, total = len(head), len(base) + len(head)
+    """Exact two-sided p-value of the Mann-Whitney U test, ties included."""
     if not base or not head:
         return float("nan")
     ranks = doubled_ranks(list(head) + list(base))
-    rank_sum = sum(ranks[:n])
-    if total <= EXACT_LIMIT:
-        counts = subset_sum_counts(tuple(sorted(ranks)), n)
-        subsets = sum(counts)
-        lower = sum(counts[: rank_sum + 1]) / subsets
-        upper = sum(counts[rank_sum:]) / subsets
-        return min(1.0, 2.0 * min(lower, upper))
-    m = total - n
-    u = rank_sum / 2.0 - n * (n + 1) / 2.0
-    ties = {}
-    for rank in ranks:
-        ties[rank] = ties.get(rank, 0) + 1
-    tie_term = sum(count**3 - count for count in ties.values())
-    variance = n * m / 12.0 * ((total + 1) - tie_term / (total * (total - 1.0)))
-    if variance <= 0:
-        return 1.0
-    z = max(0.0, abs(u - n * m / 2.0) - 0.5) / math.sqrt(variance)
-    return math.erfc(z / math.sqrt(2.0))
+    rank_sum = sum(ranks[: len(head)])
+    counts = subset_sum_counts(tuple(sorted(ranks)), len(head))
+    subsets = sum(counts)
+    lower = sum(counts[: rank_sum + 1]) / subsets
+    upper = sum(counts[rank_sum:]) / subsets
+    return min(1.0, 2.0 * min(lower, upper))
 
 
 def ratio_interval(base, head, confidence=CONFIDENCE):
@@ -171,22 +154,17 @@ def ratio_interval(base, head, confidence=CONFIDENCE):
     if not n or not m or min(base) <= 0:
         return None
     tail = (1.0 - confidence) / 2.0
-    if n + m <= EXACT_LIMIT:
-        # Without ties, twice the rank sum of the head is 2U + n(n+1).
-        counts = subset_sum_counts(tuple(range(2, 2 * (n + m) + 1, 2)), n)
-        subsets = sum(counts)
-        offset = n * (n + 1)
-        dropped = -1
-        cumulative = 0
-        for u in range(n * m + 1):
-            cumulative += counts[2 * u + offset]
-            if cumulative / subsets > tail:
-                break
-            dropped = u
-    else:
-        z = statistics.NormalDist().inv_cdf(1.0 - tail)
-        deviation = math.sqrt(n * m * (n + m + 1) / 12.0)
-        dropped = math.floor(n * m / 2.0 - 0.5 - z * deviation)
+    # Without ties, twice the rank sum of the head is 2U + n(n+1).
+    counts = subset_sum_counts(tuple(range(2, 2 * (n + m) + 1, 2)), n)
+    subsets = sum(counts)
+    offset = n * (n + 1)
+    dropped = -1
+    cumulative = 0
+    for u in range(n * m + 1):
+        cumulative += counts[2 * u + offset]
+        if cumulative / subsets > tail:
+            break
+        dropped = u
     if dropped < 0:
         return None
     ratios = sorted(after / before for after in head for before in base)
@@ -394,11 +372,8 @@ def output_line(sides):
 def case_table(times, counts):
     """Returns header, rows and right-aligned columns of the per-case table."""
     header = ["Program", "Case", "Time base", "Time head", "Change"]
-    header += ["95% interval", "p"]
-    if counts is not None:
-        header += ["Instr. base", "Instr. head", "Change"]
-    header.append("Flag")
-    counts = {key: c for key, c in (counts or {}).items() if len(c) == 2}
+    header += ["95% interval", "p", "Instr. base", "Instr. head", "Change", "Flag"]
+    counts = {key: c for key, c in counts.items() if len(c) == 2}
     rows = []
     for key in list(times) + [key for key in counts if key not in times]:
         row = [key[0].replace("benchmark", "", 1), key[1]]
@@ -418,7 +393,7 @@ def case_table(times, counts):
             row += [common.format_count(before), common.format_count(after)]
             row.append(common.format_percent(change))
             flags.append(common.instruction_flag(change))
-        elif len(header) > 8:
+        else:
             row += [""] * 3
         row.append(", ".join(flag for flag in flags if flag))
         rows.append(row)
@@ -432,7 +407,7 @@ def main():
         type=int,
         default=10,
         metavar="N",
-        help="samples of each case per side (default: 10)",
+        help=f"samples of each case per side, at most {MAX_ROUNDS} (default: 10)",
     )
     parser.add_argument(
         "--time-threshold",
@@ -442,26 +417,20 @@ def main():
         help=f"flag cases whose median time changes by this much with p below "
         f"{ALPHA:g} (default: 20)",
     )
-    parser.add_argument(
-        "--no-instructions", action="store_true", help="skip the instruction counts"
-    )
     arguments = parser.parse_args()
-    if arguments.rounds < 1:
-        parser.error("--rounds must be at least 1")
-    common.require_tools("bash", *([] if arguments.no_instructions else ["valgrind"]))
+    if not 1 <= arguments.rounds <= MAX_ROUNDS:
+        parser.error(f"--rounds must be from 1 to {MAX_ROUNDS}")
+    common.require_tools("bash", "valgrind")
     with common.output_directory(arguments) as out:
         sides = common.prepare(arguments, out)
         # Timings first and alone: the other steps use every processor.
         samples, lines = measure_times(sides, arguments.rounds)
         times = compare_times(samples, arguments.time_threshold)
-        counts = None
-        if not arguments.no_instructions:
-            counts = common.measure_instructions(sides)
+        counts = common.measure_instructions(sides)
         log("comparing the results of the two libraries")
         notes = [output_line(sides)]
         notes.append(time_summary(times, arguments.rounds, arguments.time_threshold))
-        if counts is not None:
-            notes.append(common.instruction_summary(counts))
+        notes.append(common.instruction_summary(counts))
         notes += common.size_lines(sides) + common.skipped_lines(sides)
         if arguments.out:
             for side in sides:

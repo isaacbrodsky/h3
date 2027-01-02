@@ -95,10 +95,6 @@ static double benchmarkSampleNanos = 50E6;
  * this (`--iterations-divisor`).
  */
 static int benchmarkIterationsDivisor = 0;
-/** If set, only cases whose name contains this run (`--filter`). */
-static const char *benchmarkFilter = NULL;
-/** Whether to print the names of the cases without running them. */
-static int benchmarkListOnly = 0;
 
 /**
  * Number of benchmark cases currently running. Only written by the two
@@ -166,23 +162,18 @@ static inline void benchmarkUsage(const char *program) {
             "  --iterations-divisor N  run each case once, for 1/N of the "
             "iterations\n"
             "                          it declares, so that every run does "
-            "the same work\n"
-            "  --filter TEXT           only run cases whose name contains "
-            "TEXT\n"
-            "  --list                  print the names of the cases and "
-            "exit\n",
+            "the same work\n",
             program);
 }
 
 /** Reads the command line of a benchmark program. */
 static inline void benchmarkParseArgs(int argc, char *argv[]) {
-    for (int a = 1; a < argc; a++) {
+    // Every option takes a value.
+    for (int a = 1; a < argc; a += 2) {
         const char *option = argv[a];
         const char *value = a + 1 < argc ? argv[a + 1] : NULL;
         int valid = 1;
-        if (strcmp(option, "--list") == 0) {
-            benchmarkListOnly = 1;
-        } else if (!value) {
+        if (!value) {
             valid = 0;
         } else if (strcmp(option, "--samples") == 0) {
             benchmarkSamples = atoi(value);
@@ -193,17 +184,12 @@ static inline void benchmarkParseArgs(int argc, char *argv[]) {
         } else if (strcmp(option, "--iterations-divisor") == 0) {
             benchmarkIterationsDivisor = atoi(value);
             valid = benchmarkIterationsDivisor >= 1;
-        } else if (strcmp(option, "--filter") == 0) {
-            benchmarkFilter = value;
         } else {
             valid = 0;
         }
         if (!valid) {
             benchmarkUsage(argv[0]);
             exit(strcmp(option, "--help") == 0 ? 0 : 1);
-        }
-        if (strcmp(option, "--list") != 0) {
-            a++;
         }
     }
 }
@@ -218,19 +204,13 @@ static inline void benchmarkPrintName(const char *name) {
 }
 
 /**
- * Starts a case. Returns 0 if the case is not to be run.
+ * Starts a case.
  * @param declaredIterations Iterations to run when every run has to do the
  * same work.
  */
-static inline int benchmarkCaseStart(BenchmarkCase *benchmarkCase,
-                                     const char *name, int declaredIterations) {
-    if (benchmarkFilter && !strstr(name, benchmarkFilter)) {
-        return 0;
-    }
-    if (benchmarkListOnly) {
-        printf("%s\n", name);
-        return 0;
-    }
+static inline void benchmarkCaseStart(BenchmarkCase *benchmarkCase,
+                                      const char *name,
+                                      int declaredIterations) {
     benchmarkCase->name = name;
     benchmarkCase->numSamples = 0;
     if (benchmarkIterationsDivisor) {
@@ -246,7 +226,6 @@ static inline int benchmarkCaseStart(BenchmarkCase *benchmarkCase,
         benchmarkCase->calibrating = 1;
         benchmarkCase->samplesLeft = benchmarkSamples;
     }
-    return 1;
 }
 
 static inline int benchmarkCompareDoubles(const void *a, const void *b) {
@@ -330,20 +309,19 @@ static inline void benchmarkSampleEnd(BenchmarkCase *benchmarkCase) {
  *
  * BODY may use `i`, the number of the iteration, counted from 0.
  */
-#define BENCHMARK_NAMED(NAME, ITERATIONS, BODY)                         \
-    do {                                                                \
-        static BenchmarkCase benchmarkCase;                             \
-        if (benchmarkCaseStart(&benchmarkCase, (NAME), (ITERATIONS))) { \
-            while (benchmarkSampleStart(&benchmarkCase)) {              \
-                const int iterations = benchmarkCase.iterations;        \
-                benchmarkCaseBegin();                                   \
-                for (int i = 0; i < iterations; i++) {                  \
-                    BODY;                                               \
-                }                                                       \
-                benchmarkCaseEnd();                                     \
-                benchmarkSampleEnd(&benchmarkCase);                     \
-            }                                                           \
-        }                                                               \
+#define BENCHMARK_NAMED(NAME, ITERATIONS, BODY)                   \
+    do {                                                          \
+        static BenchmarkCase benchmarkCase;                       \
+        benchmarkCaseStart(&benchmarkCase, (NAME), (ITERATIONS)); \
+        while (benchmarkSampleStart(&benchmarkCase)) {            \
+            const int iterations = benchmarkCase.iterations;      \
+            benchmarkCaseBegin();                                 \
+            for (int i = 0; i < iterations; i++) {                \
+                BODY;                                             \
+            }                                                     \
+            benchmarkCaseEnd();                                   \
+            benchmarkSampleEnd(&benchmarkCase);                   \
+        }                                                         \
     } while (0)
 
 /** A benchmark case named by an identifier. */

@@ -50,7 +50,7 @@ BenchmarkLatLngToCell 218389 229.39 ns/op
 # latLngToCell: median 228.96 ns/op, min 227.74, max 231.19, 10 samples
 ```
 
-Tools that read the format, such as [benchstat](https://pkg.go.dev/golang.org/x/perf/cmd/benchstat), can compare the output of two runs. `--samples` and `--sample-ms` change the number and the length of the samples, `--filter` selects cases by name, and `--help` lists all options.
+Tools that read the format, such as [benchstat](https://pkg.go.dev/golang.org/x/perf/cmd/benchstat), can compare the output of two runs. `--samples` and `--sample-ms` change the number and the length of the samples, and `--help` lists all options.
 
 When adding a case, pass every result to `benchmarkUse`, so that the compiler cannot remove the code that computes it:
 
@@ -86,7 +86,7 @@ Read the time and the instruction count of a case together:
 * Instruction counts are flagged when they change by 1%. They indicate that a change in code happens, and can show that it is algorithmically performing less work. That said, instruction counts do not prove a branch is faster or slower. Other effects such as cache, branch prediction, and the speed of instructions can still dominate.
 * A case can get several percent faster or slower without executing different instructions, because a change elsewhere in the library moved its code to other addresses. If the time of a case changes and its instruction count does not, the change is unlikely to be one to rely on.
 
-In practice this is Linux only. This script requires Python 3.8 (no extra dependencies). `--no-instructions` skips Callgrind. Builds are made in a temporary directory. `--out DIR` keeps them in `DIR`, along with the samples as `base.txt` and `head.txt` in the Go benchmark format, for `benchstat base.txt head.txt`. `scripts/benchmark_callgrind.py` runs the instruction counts alone, which takes about a minute.
+In practice this is Linux only. This script requires Python 3.8 (no extra dependencies). Builds are made in a temporary directory. `--out DIR` keeps them in `DIR`, along with the samples as `base.txt` and `head.txt` in the Go benchmark format, for `benchstat base.txt head.txt`. `scripts/benchmark_callgrind.py` runs the instruction counts alone, which takes about a minute.
 
 The comparison runs for each pull request in Github Actions, against the base of the pull request, with Clang and GCC. The result is in the summary of the `test-bench-compare` job.
 
