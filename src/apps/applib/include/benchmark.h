@@ -22,6 +22,8 @@
 
 #include <math.h>
 #include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
 
 #define MICROSECONDS_PER_SECOND 1E6
 #define NANOSECONDS_PER_SECOND 1E9
@@ -68,18 +70,79 @@
 
 #endif
 
-#define BEGIN_BENCHMARKS() int main(int argc, char *argv[]) {
-#define BENCHMARK(NAME, ITERATIONS, BODY)                                   \
-    do {                                                                    \
-        const int iterations = ITERATIONS;                                  \
-        const char *name = #NAME;                                           \
-        START_TIMER;                                                        \
-        for (int i = 0; i < iterations; i++) {                              \
-            BODY;                                                           \
-        }                                                                   \
-        END_TIMER(duration);                                                \
-        printf("\t-- %s: %Lf microseconds per iteration (%d iterations)\n", \
-               name, (duration / iterations), iterations);                  \
+#if defined(__GNUC__) || defined(__clang__)
+#define BENCHMARK_NOINLINE __attribute__((noinline))
+#elif defined(_MSC_VER)
+#define BENCHMARK_NOINLINE __declspec(noinline)
+#else
+#define BENCHMARK_NOINLINE
+#endif
+
+/**
+ * Number of benchmark cases currently running. Only written by the two
+ * marker functions below, so that the compiler cannot remove their calls.
+ */
+static volatile int benchmarkCasesRunning = 0;
+
+/**
+ * Called immediately before the iterations of a benchmark case. A tool that
+ * counts instructions can use this function and benchmarkCaseEnd to count
+ * only the iterations of each case, for example Callgrind with
+ * `--zero-before=benchmarkCaseBegin --dump-after=benchmarkCaseEnd`. See
+ * scripts/benchmark_callgrind.py.
+ */
+static BENCHMARK_NOINLINE void benchmarkCaseBegin(void) {
+    benchmarkCasesRunning++;
+}
+
+/** Called immediately after the iterations of a benchmark case. */
+static BENCHMARK_NOINLINE void benchmarkCaseEnd(void) {
+    benchmarkCasesRunning--;
+}
+
+/** Every case runs its number of iterations divided by this. */
+static int benchmarkIterationsDivisor = 1;
+
+/**
+ * Reads the command line of a benchmark program. The only option is
+ * `--iterations-divisor N`, which runs 1/N of the iterations of each case
+ * (at least one). Use it to shorten a run under a tool such as Callgrind,
+ * where the number of instructions per iteration does not depend on how
+ * many iterations run.
+ */
+static void benchmarkParseArgs(int argc, char *argv[]) {
+    for (int a = 1; a < argc; a++) {
+        if (strcmp(argv[a], "--iterations-divisor") == 0 && a + 1 < argc) {
+            benchmarkIterationsDivisor = atoi(argv[++a]);
+            if (benchmarkIterationsDivisor < 1) {
+                fprintf(stderr, "--iterations-divisor must be at least 1\n");
+                exit(1);
+            }
+        } else {
+            fprintf(stderr, "Usage: %s [--iterations-divisor N]\n", argv[0]);
+            exit(1);
+        }
+    }
+}
+
+#define BEGIN_BENCHMARKS()             \
+    int main(int argc, char *argv[]) { \
+        benchmarkParseArgs(argc, argv);
+#define BENCHMARK(NAME, ITERATIONS, BODY)                                      \
+    do {                                                                       \
+        const int iterations = (ITERATIONS) / benchmarkIterationsDivisor > 0   \
+                                   ? (ITERATIONS) / benchmarkIterationsDivisor \
+                                   : 1;                                        \
+        const char *name = #NAME;                                              \
+        START_TIMER;                                                           \
+        benchmarkCaseBegin();                                                  \
+        for (int i = 0; i < iterations; i++) {                                 \
+            BODY;                                                              \
+        }                                                                      \
+        benchmarkCaseEnd();                                                    \
+        END_TIMER(duration);                                                   \
+        printf("\t-- %s: %Lf microseconds per iteration (%d iterations)\n",    \
+               name, (duration / iterations), iterations);                     \
     } while (0)
 #define END_BENCHMARKS() }
 

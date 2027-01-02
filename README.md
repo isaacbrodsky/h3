@@ -137,6 +137,8 @@ make
 make benchmarks
 ```
 
+For more benchmarking, see the [testing documentation](./website/docs/core-library/testing.md#benchmarks).
+
 #### Documentation
 
 You can build developer documentation with `make docs` if Doxygen was installed when CMake was run. Index of the documentation will be `dev-docs/_build/html/index.html`.

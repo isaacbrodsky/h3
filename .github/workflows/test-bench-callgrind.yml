@@ -1,0 +1,49 @@
+name: test-bench-callgrind
+
+# Counts the instructions each benchmark executes before and after a change,
+# using Valgrind's Callgrind, and writes the comparison to the job summary.
+# The job does not fail when a count changes.
+# See scripts/benchmark_callgrind.py.
+
+on:
+  push:
+    branches: [master, stable-*]
+  pull_request:
+    branches: [master, stable-*]
+
+permissions:
+  contents: read
+
+jobs:
+  callgrind:
+    name: Instruction counts ${{ matrix.compiler }}
+    runs-on: ubuntu-latest
+    env:
+      CC: ${{ matrix.compiler }}
+
+    strategy:
+      fail-fast: false
+      matrix:
+        compiler: [clang, gcc]
+
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          # The base revision is built from history.
+          fetch-depth: 0
+
+      - name: Install Valgrind
+        run: |
+          sudo apt update
+          sudo apt-get install valgrind
+
+      - name: Compare instruction counts
+        env:
+          # The pull request's base, or the commit before a push.
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          if ! git cat-file -e "$BASE^{commit}" 2>/dev/null; then
+            echo "No base revision to compare against." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          scripts/benchmark_callgrind.py "$BASE" --markdown "$GITHUB_STEP_SUMMARY"
