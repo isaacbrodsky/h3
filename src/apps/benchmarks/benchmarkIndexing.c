@@ -27,7 +27,6 @@
  *   unrelated faces, the hardest case to predict.
  * - `city`: points in a box of half a degree, about 50 km, around San
  *   Francisco. One face, different cells.
- * - `fixed`: one point, as in benchmarkH3Api.
  * - `pentagon`: points within about 3 degrees of the center of one of the 12
  *   resolution 0 pentagons, which take the code paths for pentagon
  *   distortion.
@@ -60,13 +59,12 @@
 typedef enum {
     WORKLOAD_UNIFORM,
     WORKLOAD_CITY,
-    WORKLOAD_FIXED,
     WORKLOAD_PENTAGON,
     NUM_WORKLOADS
 } Workload;
 
 static const char *const WORKLOAD_NAMES[NUM_WORKLOADS] = {"uniform", "city",
-                                                          "fixed", "pentagon"};
+                                                          "pentagon"};
 static const int RESOLUTIONS[NUM_RESOLUTIONS] = {0, 5, 10, 15};
 
 static LatLng points[NUM_INPUTS];
@@ -109,10 +107,6 @@ static void generatePoints(Workload workload) {
                     H3_EXPORT(degsToRads)(37.5 + 0.5 * randomUnit());
                 points[n].lng =
                     H3_EXPORT(degsToRads)(-122.6 + 0.5 * randomUnit());
-                break;
-            case WORKLOAD_FIXED:
-                points[n].lat = 0.659966917655;
-                points[n].lng = -2.1364398519396;
                 break;
             default: {
                 const LatLng center =
