@@ -52,15 +52,17 @@ To compare the instructions each benchmark case executes in `master` and in the 
 scripts/benchmark_callgrind.py master
 ```
 
-For both revisions the library is built with identical compiler flags. The benchmark programs themselves come from the current working tree. Both are run once under [Callgrind](https://valgrind.org/docs/manual/cl-manual.html), which counts instructions executed between the `benchmarkCaseBegin` and `benchmarkCaseEnd` markers of `benchmark.h`. (Not clock timing.) The script prints the instructions per iteration of every benchmark case for both, and the size of the library. A second revision can be given in place of the working tree.
+For both revisions the library is built with identical compiler flags. The benchmark programs themselves come from the current working tree. Both are run once under [Callgrind](https://valgrind.org/docs/manual/cl-manual.html), which counts instructions executed between the `benchmarkCaseBegin` and `benchmarkCaseEnd` markers of `benchmark.h`. (Not clock timing.) The script prints the instructions per iteration of every benchmark case for both, and the size of the library. Builds are made in a temporary directory; `--out DIR` keeps them.
 
-Instruction counts indicate that a change in code happens, and can show that it is algorithmically performing less work. That said, instruction counts do NOT prove a branch is faster or slower. Other effects such as cache, branch prediction, and the speed of instructions can still dominate.
+To compare two revisions with each other, without the working tree, give both on the command line, the base first: `scripts/benchmark_callgrind.py master my-branch`.
+
+Instruction counts indicate that a change in code happens, and can show that it is algorithmically performing less work. That said, instruction counts do not prove a branch is faster or slower. Other effects such as cache, branch prediction, and the speed of instructions can still dominate.
 
 Counts are only comparable between two builds made on the same machine with the same C library, etc.
 
-In practice this is Linux only. This script requires Python 3.8 (no extra deps).
+In practice this is Linux only. This script requires Python 3.8 (no extra dependencies).
 
-The same comparison runs for each pull request in Github Actions, against the base of the pull request, with Clang and GCC. The result is in the summary of the `test-bench-callgrind` job. It is a report and does not fail the job.
+The same comparison runs for each pull request in Github Actions, against the base of the pull request, with Clang and GCC. The result is in the summary of the `test-bench-callgrind` job.
 
 ## Fuzzers
 

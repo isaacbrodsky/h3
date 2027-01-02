@@ -46,15 +46,4 @@ jobs:
             echo "No base revision to compare against." >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
-          scripts/benchmark_callgrind.py "$BASE" \
-            --out "$RUNNER_TEMP/benchmarks" \
-            --markdown "$GITHUB_STEP_SUMMARY"
-
-      - uses: actions/upload-artifact@v6
-        with:
-          name: instruction-counts-${{ matrix.compiler }}
-          path: |
-            ${{ runner.temp }}/benchmarks/report.*
-            ${{ runner.temp }}/benchmarks/instructions.json
-            ${{ runner.temp }}/benchmarks/*-instructions.txt
-          if-no-files-found: ignore
+          scripts/benchmark_callgrind.py "$BASE" --markdown "$GITHUB_STEP_SUMMARY"
