@@ -20,11 +20,9 @@
 BASE and HEAD are git revisions. Without HEAD, the working tree is compared
 against BASE, uncommitted changes included.
 
-For each revision the library is built from that revision's sources with
-identical compiler flags. The benchmark programs are always the ones in this
-working tree, compiled against each library, so that both sides run the same
-cases with the same inputs and only the library differs. The report has four
-parts:
+For both revisions the library is built with identical compiler flags. The
+benchmark programs themselves come from the current working tree. The report
+has four parts:
 
 Output. The conformance generator (dev-docs/conformance.md) runs with both
 libraries and what it writes is compared, so that a change in speed is never
@@ -43,9 +41,13 @@ test, which is the chance of samples at least this different if the two
 libraries were equally fast. With 100 cases, about 5 have p < 0.05 by chance.
 
 Instructions. Each program runs once per side under Valgrind's Callgrind
-(see scripts/benchmark_callgrind.py). Counts are repeatable where times are
-not, so small changes can be detected, but they do not say how much time a
-change costs or saves.
+(see scripts/benchmark_callgrind.py), which counts instructions executed
+between the benchmarkCaseBegin and benchmarkCaseEnd markers of benchmark.h.
+(Not clock timing.) Instruction counts indicate that a change in code
+happens, and can show that it is algorithmically performing less work. That
+said, instruction counts do NOT prove a branch is faster or slower. Other
+effects such as cache, branch prediction, and the speed of instructions can
+still dominate.
 
 Size. The code and data of the two static libraries.
 
@@ -55,44 +57,38 @@ addresses that make it a few percent faster or slower. So by default a time
 is only flagged when it changes by 20%, and an instruction count when it
 changes by 1%. On a quiet machine, pass a lower --time-threshold.
 
-The samples are saved in the Go benchmark format as base.txt and head.txt
-under --out, for `benchstat base.txt head.txt`; if benchstat is installed
-its own comparison is added to the report.
+With --out, the samples are also saved there in the Go benchmark format, as
+base.txt and head.txt, for `benchstat base.txt head.txt`.
 
-Needs git, cmake and a C compiler; valgrind unless --no-instructions; bash
-and sha256sum or shasum unless --no-conformance. Python 3.8 or later, no
-packages.
+In practice this is Linux only. This script requires Python 3.8 (no extra
+deps).
 """
 
-import argparse
 import concurrent.futures
 import functools
 import json
 import math
-import os
-import platform
 import re
 import shutil
 import statistics
-import subprocess
 import sys
 import time
 
 import benchmark_callgrind as common
 from benchmark_callgrind import ROOT, BenchmarkError, log
 
-SAMPLE_LINE = re.compile(
-    r"^Benchmark(?P<name>\S+)\s+(?P<iterations>\d+)\s+(?P<value>\S+) ns/op"
-)
+SAMPLE_LINE = re.compile(r"^Benchmark(\S+)\s+\d+\s+(\S+) ns/op")
 
 # Above this many samples in total, p-values and intervals come from the
 # normal approximation instead of the exact distribution.
 EXACT_LIMIT = 60
-
 CONFIDENCE = 0.95
-
-
-# Statistics
+# A difference in time counts when its p-value is below this.
+ALPHA = 0.05
+# The time one sample should take, in milliseconds.
+SAMPLE_MS = 50
+# The finest resolution of the conformance digests.
+MAX_RES = 3
 
 
 @functools.lru_cache(maxsize=None)
@@ -197,49 +193,13 @@ def ratio_interval(base, head, confidence=CONFIDENCE):
     return ratios[dropped], ratios[len(ratios) - 1 - dropped]
 
 
-# Time
-
-
-def machine_description():
-    """Lines describing this machine, as `go test` starts its output."""
-    cpu = platform.processor()
-    try:
-        with open("/proc/cpuinfo") as info:
-            names = re.findall(r"^model name\s*:\s*(.+)$", info.read(), re.M)
-            cpu = names[0] if names else cpu
-    except OSError:
-        pass
-    lines = [
-        "goos: " + platform.system().lower(),
-        "goarch: " + platform.machine().lower(),
-        "pkg: h3",
-    ]
-    return lines + (["cpu: " + cpu] if cpu else [])
-
-
-def run_samples(side, program, sample_ms, cpu):
-    """Runs one benchmark program, taking one sample of each case.
-
-    Returns its lines of the Go benchmark format.
-    """
-    pin = None
-    if cpu is not None:
-        pin = lambda: os.sched_setaffinity(0, {cpu})  # noqa: E731
-    output = common.run(
-        [side.programs[program], "--samples", "1", "--sample-ms", str(sample_ms)],
-        preexec_fn=pin,
-    ).stdout
-    return [line for line in output.splitlines() if SAMPLE_LINE.match(line)]
-
-
-def measure_times(sides, rounds, sample_ms, cpu):
+def measure_times(sides, rounds):
     """Samples every case of every program, alternating between the sides.
 
-    Returns ({side label: {(program, case): [nanoseconds per iteration]}},
-    {side label: [lines of the Go benchmark format]}).
+    Returns {side label: {(program, case): [nanoseconds per iteration]}} and
+    {side label: [lines of the Go benchmark format]}.
     """
-    base, head = sides
-    programs = sorted(set(base.programs) & set(head.programs))
+    programs = sorted(set(sides[0].programs) & set(sides[1].programs))
     samples = {side.label: {} for side in sides}
     lines = {side.label: [] for side in sides}
     started = time.monotonic()
@@ -249,83 +209,55 @@ def measure_times(sides, rounds, sample_ms, cpu):
         order = sides if number % 2 == 0 else sides[::-1]
         for program in programs:
             for side in order:
-                for line in run_samples(side, program, sample_ms, cpu):
+                command = [side.programs[program], "--samples", 1]
+                output = common.run(command + ["--sample-ms", SAMPLE_MS])
+                for line in output.splitlines():
                     match = SAMPLE_LINE.match(line)
-                    key = (program, match.group("name"))
-                    samples[side.label].setdefault(key, []).append(
-                        float(match.group("value"))
-                    )
-                    lines[side.label].append(line)
-        log(
-            "timing: round {} of {} done after {:.0f} s".format(
-                number + 1, rounds, time.monotonic() - started
-            )
-        )
+                    if match:
+                        key = (program, match.group(1))
+                        value = float(match.group(2))
+                        samples[side.label].setdefault(key, []).append(value)
+                        lines[side.label].append(line)
+        elapsed = time.monotonic() - started
+        log(f"timing: round {number + 1} of {rounds} done after {elapsed:.0f} s")
     return samples, lines
 
 
-class TimeReport:
-    """The per-case comparison of times."""
+def compare_times(samples, threshold):
+    """Returns {(program, case): (base median, head median, change in %,
+    interval of the change in % or None, p, flag)}."""
+    rows = {}
+    for key, after in samples["head"].items():
+        before = samples["base"].get(key)
+        if not before:
+            continue
+        medians = statistics.median(before), statistics.median(after)
+        change = common.percent_change(*medians)
+        interval = ratio_interval(before, after)
+        if interval:
+            interval = tuple((bound - 1.0) * 100.0 for bound in interval)
+        p = mann_whitney_p(before, after)
+        flag = ""
+        if p < ALPHA and abs(change) >= threshold:
+            flag = "slower" if change > 0 else "faster"
+        rows[key] = medians + (change, interval, p, flag)
+    return rows
 
-    def __init__(self, samples, threshold, alpha):
-        self.threshold = threshold
-        self.alpha = alpha
-        # (program, case) -> (base median, head median, change %, interval
-        # of the change in % or None, p, number of samples per side)
-        self.rows = {}
-        base, head = samples["base"], samples["head"]
-        for key, after in head.items():
-            before = base.get(key)
-            if not before:
-                continue
-            medians = statistics.median(before), statistics.median(after)
-            interval = ratio_interval(before, after)
-            if interval:
-                interval = tuple((bound - 1.0) * 100.0 for bound in interval)
-            self.rows[key] = medians + (
-                common.percent_change(*medians),
-                interval,
-                mann_whitney_p(before, after),
-                min(len(before), len(after)),
-            )
-        self.slower = [key for key in self.rows if self.flag(key) == "slower"]
-        self.faster = [key for key in self.rows if self.flag(key) == "faster"]
 
-    def significant(self, key):
-        return self.rows[key][4] < self.alpha
-
-    def flag(self, key):
-        change = self.rows[key][2]
-        if not self.significant(key) or abs(change) < self.threshold:
-            return ""
-        return "slower" if change > 0 else "faster"
-
-    def geometric_mean_change(self):
-        ratios = [row[1] / row[0] for row in self.rows.values() if row[0] > 0]
-        if not ratios:
-            return float("nan")
-        mean = math.exp(sum(math.log(ratio) for ratio in ratios) / len(ratios))
-        return (mean - 1.0) * 100.0
-
-    def summary(self):
-        small = sum(
-            1 for key in self.rows if self.significant(key) and not self.flag(key)
-        )
-        return (
-            "{} cases: {} at least {:g}% slower, {} at least {:g}% faster "
-            "(p < {:g}); {} more differ at p < {:g} by less than that; "
-            "geometric mean {}.".format(
-                len(self.rows),
-                len(self.slower),
-                self.threshold,
-                len(self.faster),
-                self.threshold,
-                self.alpha,
-                small,
-                self.alpha,
-                common.format_percent(self.geometric_mean_change()),
-            )
-        )
+def time_summary(times, rounds, threshold):
+    flags = [row[5] for row in times.values()]
+    small = sum(1 for row in times.values() if row[4] < ALPHA and not row[5])
+    mean = common.geometric_mean_change([row[:2] for row in times.values()])
+    summary = (
+        f"Time, median of {rounds} interleaved samples per side: "
+        f"{len(times)} cases, {flags.count('slower')} at least {threshold:g}% "
+        f"slower, {flags.count('faster')} at least {threshold:g}% faster "
+        f"(p < {ALPHA:g}); {small} more differ at p < {ALPHA:g} by less than "
+        f"that; geometric mean {common.format_percent(mean)}."
+    )
+    if rounds < 4:
+        summary += f" With fewer than 4 samples per side no p is below {ALPHA:g}."
+    return summary
 
 
 def format_time(nanoseconds):
@@ -336,68 +268,45 @@ def format_time(nanoseconds):
             value, unit = nanoseconds / scale, name
             break
     decimals = 3 if value < 10 else 2 if value < 100 else 1 if value < 1000 else 0
-    return "{:.{}f} {}".format(value, decimals, unit)
+    return f"{value:.{decimals}f} {unit}"
 
 
-def format_interval(interval):
-    if not interval:
-        return "n/a"
-    return "{:+.1f}% to {:+.1f}%".format(*interval)
+def conformance_outputs(side):
+    """Runs the conformance generator (dev-docs/conformance.md) of this
+    working tree with the side's library.
 
-
-# Output
-
-
-def conformance_outputs(side, cflags, max_res):
-    """Runs the conformance generator of this working tree with the side's
-    library.
-
-    Returns ({(stream, what it covers): digest}, {file: [lines]}, None), or
-    (None, None, why the outputs could not be computed). The digests are of
-    the discrete results, such as cell indexes, of every cell up to max_res.
-    The files are the samples of the conformance suite, which also hold
-    floating-point results such as coordinates and areas.
+    Returns ({(stream, what it covers): digest}, {file: [lines]}). The digests
+    are of the discrete results, such as cell indexes, of every cell up to
+    MAX_RES. The files are the samples of the conformance suite, which also
+    hold floating-point results such as coordinates and areas.
     """
-    generator = ROOT / "src/apps/testapps/mkConformance.c"
-    script = ROOT / "scripts/conformance_digests.sh"
-    suite = ROOT / "tests/inputfiles"
-    if not generator.exists() or not script.exists():
-        return None, None, "this working tree has no conformance generator"
-    target = side.bin / "mkConformance"
-    failure = common.compile_against(side, generator, cflags, target)
-    if failure:
-        reason = "mkConformance does not build for {}: {}".format(side.label, failure)
-        return None, None, reason
-    out = side.out / ("conformance-" + side.label)
+    target = side.build / "bin" / "mkConformance"
+    out = side.build / "conformance"
     if out.exists():
         shutil.rmtree(out)
-
-    common.run(["bash", script, target, out, str(max_res)])
+    common.run(["bash", ROOT / "scripts/conformance_digests.sh", target, out, MAX_RES])
     digests = {}
-    for line in (out / "digests/resolutions.jsonl").read_text().splitlines():
-        row = json.loads(line)
-        for stream, digest in row["sha256"].items():
-            digests[(stream, "resolution {}".format(row["res"]))] = digest
-    for line in (out / "digests/patterns.jsonl").read_text().splitlines():
-        row = json.loads(line)
-        for stream, digest in row["sha256"].items():
-            digests[(stream, "{:,} patterns".format(row["count"]))] = digest
-
-    groups = sorted(
-        path.name
-        for path in suite.iterdir()
-        if path.is_dir() and path.name != "digests"
-    )
+    for name in ("resolutions", "patterns"):
+        for line in (out / "digests" / (name + ".jsonl")).read_text().splitlines():
+            row = json.loads(line)
+            what = (
+                f"resolution {row['res']}"
+                if "res" in row
+                else f"{row['count']:,} patterns"
+            )
+            for stream, digest in row["sha256"].items():
+                digests[(stream, what)] = digest
     command = [target, "-o", out / "suite"]
-    for group in groups:
-        (out / "suite" / group).mkdir(parents=True)
-        command += ["-g", group]
+    for group in sorted((ROOT / "tests/inputfiles").iterdir()):
+        if group.is_dir() and group.name != "digests":
+            (out / "suite" / group.name).mkdir(parents=True)
+            command += ["-g", group.name]
     common.run(command)
     files = {
         str(path.relative_to(out / "suite")): path.read_text().splitlines()
         for path in sorted((out / "suite").rglob("*.jsonl"))
     }
-    return digests, files, None
+    return digests, files
 
 
 def largest_difference(before, after):
@@ -426,198 +335,98 @@ def file_difference(before, after):
     if before == after:
         return None
     if after is None or len(before) != len(after):
-        return "{:,} lines against {:,}".format(len(before), len(after or []))
+        return f"{len(before):,} lines against {len(after or []):,}"
     changed = [pair for pair in zip(before, after) if pair[0] != pair[1]]
-    largest = 0.0
     try:
-        for pair in changed:
-            largest = max(
-                largest, largest_difference(json.loads(pair[0]), json.loads(pair[1]))
-            )
+        largest = max(
+            largest_difference(json.loads(old), json.loads(new)) for old, new in changed
+        )
     except ValueError:
         largest = math.inf
-    return "{:,} of {:,} lines, {}".format(
-        len(changed),
-        len(before),
-        "not only in numbers"
-        if math.isinf(largest)
-        else "numbers by at most {:.2g}".format(largest),
+    how = "not only in numbers"
+    if not math.isinf(largest):
+        how = f"numbers by at most {largest:.2g}"
+    return f"{len(changed):,} of {len(before):,} lines, {how}"
+
+
+def output_line(sides):
+    """Says whether the two libraries give the same results."""
+    generator = ROOT / "src/apps/testapps/mkConformance.c"
+    for side in sides:
+        target = side.build / "bin" / "mkConformance"
+        failure = common.compile_against(side, generator, target)
+        if failure:
+            return (
+                "**Output was not compared**: mkConformance does not build for "
+                f"the {side.label}: {failure}. A change in speed may come with "
+                "a change in results."
+            )
+    with concurrent.futures.ThreadPoolExecutor(2) as pool:
+        (base_digests, base_files), (head_digests, head_files) = pool.map(
+            conformance_outputs, sides
+        )
+    scope = (
+        f"{len(base_digests)} digests of discrete results at resolutions 0 to "
+        f"{MAX_RES}, {len(base_files)} files of sampled results including "
+        "coordinates"
+    )
+    streams = {}
+    for (stream, what), digest in base_digests.items():
+        if head_digests.get((stream, what)) != digest:
+            streams.setdefault(stream, []).append(what)
+    differences = [
+        f"digest of {stream} ({', '.join(what)})"
+        for stream, what in sorted(streams.items())
+    ]
+    for name, lines in base_files.items():
+        how = file_difference(lines, head_files.get(name))
+        if how:
+            differences.append(f"{name} ({how})")
+    if not differences:
+        return f"Output is identical ({scope})."
+    return (
+        f"**Output differs** between the two libraries ({scope}): "
+        + "; ".join(differences)
+        + "."
     )
 
 
-class OutputReport:
-    """Whether the two libraries give the same results."""
-
-    def __init__(self, sides, cflags, max_res):
-        self.max_res = max_res
-        self.unavailable = None
-        self.differences = []  # (what differs, how)
-        self.digests = 0
-        self.files = 0
-        with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
-            results = list(
-                pool.map(lambda s: conformance_outputs(s, cflags, max_res), sides)
-            )
-        for _, _, reason in results:
-            if reason:
-                self.unavailable = reason
-                return
-        (base_digests, base_files, _), (head_digests, head_files, _) = results
-        self.digests = len(base_digests)
-        self.files = len(base_files)
-        streams = {}
-        for key in base_digests:
-            if head_digests.get(key) != base_digests[key]:
-                streams.setdefault(key[0], []).append(key[1])
-        for stream, what in sorted(streams.items()):
-            self.differences.append(("digest of " + stream, ", ".join(what)))
-        for name, lines in base_files.items():
-            how = file_difference(lines, head_files.get(name))
-            if how:
-                self.differences.append((name, how))
-
-    def lines(self):
-        if self.unavailable:
-            return [
-                "Output was NOT compared: {}. A change in speed may come "
-                "with a change in results.".format(self.unavailable)
-            ]
-        scope = (
-            "{} digests of discrete results at resolutions 0 to {}, {} files "
-            "of sampled results including coordinates".format(
-                self.digests, self.max_res, self.files
-            )
-        )
-        if not self.differences:
-            return ["Output is identical ({}).".format(scope)]
-        lines = ["Output DIFFERS between the two libraries ({}):".format(scope)]
-        lines += ["  {}: {}".format(*difference) for difference in self.differences]
-        return lines
-
-
-# Report
-
-
-def combined_table(time_report, instruction_report):
+def case_table(times, counts):
     """Returns header, rows and right-aligned columns of the per-case table."""
-    header = ["Program", "Case"]
-    if time_report:
-        header += ["Time base", "Time head", "Change", "95% interval", "p"]
-    if instruction_report:
+    header = ["Program", "Case", "Time base", "Time head", "Change"]
+    header += ["95% interval", "p"]
+    if counts is not None:
         header += ["Instr. base", "Instr. head", "Change"]
     header.append("Flag")
-    instructions = {}
-    if instruction_report:
-        instructions = {row[:2]: row[2:] for row in instruction_report.rows}
-    keys = list(time_report.rows) if time_report else []
-    keys += [key for key in instructions if key not in set(keys)]
+    counts = {key: c for key, c in (counts or {}).items() if len(c) == 2}
     rows = []
-    for key in keys:
+    for key in list(times) + [key for key in counts if key not in times]:
         row = [key[0].replace("benchmark", "", 1), key[1]]
         flags = []
-        if time_report:
-            if key in time_report.rows:
-                before, after, change, interval, p, _ = time_report.rows[key]
-                row += [
-                    format_time(before),
-                    format_time(after),
-                    common.format_percent(change),
-                    format_interval(interval),
-                    "{:.3f}".format(p),
-                ]
-                flags.append(time_report.flag(key))
-            else:
-                row += [""] * 5
-        if instruction_report:
-            if key in instructions:
-                before, after, change = instructions[key]
-                row += [
-                    common.format_count(before),
-                    common.format_count(after),
-                    common.format_percent(change),
-                ]
-                flag = instruction_report.flag(change)
-                flags.append(flag + " instructions" if flag else "")
-            else:
-                row += [""] * 3
+        if key in times:
+            before, after, change, interval, p, flag = times[key]
+            row += [format_time(before), format_time(after)]
+            row.append(common.format_percent(change))
+            row.append("{:+.1f}% to {:+.1f}%".format(*interval) if interval else "n/a")
+            row.append(f"{p:.3f}")
+            flags.append(flag)
+        else:
+            row += [""] * 5
+        if key in counts:
+            before, after = counts[key]["base"], counts[key]["head"]
+            change = common.percent_change(before, after)
+            row += [common.format_count(before), common.format_count(after)]
+            row.append(common.format_percent(change))
+            flags.append(common.instruction_flag(change))
+        elif len(header) > 8:
+            row += [""] * 3
         row.append(", ".join(flag for flag in flags if flag))
         rows.append(row)
     return header, rows, set(range(2, len(header) - 1))
 
 
-def run_benchstat(out):
-    """Returns benchstat's comparison of the saved samples, if installed."""
-    if shutil.which("benchstat") is None:
-        return None
-    result = subprocess.run(
-        ["benchstat", "base.txt", "head.txt"],
-        cwd=str(out),
-        stdout=subprocess.PIPE,
-        stderr=subprocess.STDOUT,
-        universal_newlines=True,
-    )
-    return result.stdout.rstrip() if result.returncode == 0 else None
-
-
-def write_samples(out, sides, lines):
-    """Writes the samples in the Go benchmark format, as base.txt and head.txt."""
-    for side in sides:
-        with open(out / (side.label + ".txt"), "w") as file:
-            file.write("\n".join(machine_description()) + "\n")
-            file.write("\n".join(lines.get(side.label, [])) + "\n")
-
-
-def write_json(out, sides, output, time_report, instruction_report, sizes):
-    instructions = {}
-    if instruction_report:
-        instructions = {row[:2]: row[2:] for row in instruction_report.rows}
-    cases = []
-    keys = list(time_report.rows) if time_report else []
-    keys += [key for key in instructions if key not in set(keys)]
-    for key in keys:
-        case = {"program": key[0], "case": key[1]}
-        if time_report and key in time_report.rows:
-            before, after, change, interval, p, count = time_report.rows[key]
-            case["time"] = {
-                "base_ns": before,
-                "head_ns": after,
-                "change_percent": change,
-                "interval_percent": interval,
-                "p": p,
-                "samples": count,
-                "flag": time_report.flag(key),
-            }
-        if key in instructions:
-            before, after, change = instructions[key]
-            case["instructions"] = {
-                "base": before,
-                "head": after,
-                "change_percent": change,
-                "flag": instruction_report.flag(change),
-            }
-        cases.append(case)
-    document = {
-        "base": sides[0].description,
-        "head": sides[1].description,
-        "library_size": sizes,
-        "cases": cases,
-    }
-    if output:
-        document["output"] = {
-            "digests": output.digests,
-            "files": output.files,
-            "unavailable": output.unavailable,
-            "differences": [list(difference) for difference in output.differences],
-        }
-    (out / "compare.json").write_text(json.dumps(document, indent=2) + "\n")
-
-
 def main():
-    parser = argparse.ArgumentParser(
-        description=__doc__.split("\n\n")[0],
-        epilog="See the top of this file for how the comparison is made.",
-    )
-    common.add_common_arguments(parser)
+    parser = common.argument_parser(__doc__)
     parser.add_argument(
         "--rounds",
         type=int,
@@ -626,178 +435,54 @@ def main():
         help="samples of each case per side (default: 10)",
     )
     parser.add_argument(
-        "--sample-ms",
-        type=float,
-        default=50,
-        metavar="MS",
-        help="time one sample should take (default: 50)",
-    )
-    parser.add_argument(
         "--time-threshold",
         type=float,
         default=20.0,
         metavar="PERCENT",
-        help="flag cases whose median time changes by this much with "
-        "p below --alpha (default: 20)",
+        help=f"flag cases whose median time changes by this much with p below "
+        f"{ALPHA:g} (default: 20)",
     )
-    parser.add_argument(
-        "--alpha",
-        type=float,
-        default=0.05,
-        help="p-value below which a difference in time counts (default: 0.05)",
-    )
-    parser.add_argument(
-        "--cpu",
-        type=int,
-        metavar="N",
-        help="run the timed benchmarks on processor N only (Linux)",
-    )
-    parser.add_argument(
-        "--conformance-max-res",
-        type=int,
-        default=3,
-        metavar="RES",
-        help="finest resolution of the conformance digests (default: 3)",
-    )
-    parser.add_argument("--no-time", action="store_true", help="skip the timings")
     parser.add_argument(
         "--no-instructions", action="store_true", help="skip the instruction counts"
-    )
-    parser.add_argument(
-        "--no-conformance",
-        action="store_true",
-        help="skip the comparison of the libraries' results",
     )
     arguments = parser.parse_args()
     if arguments.rounds < 1:
         parser.error("--rounds must be at least 1")
-    if arguments.cpu is not None and not hasattr(os, "sched_setaffinity"):
-        parser.error("--cpu is not supported on this system")
-    if not arguments.no_instructions:
-        common.require_tools("valgrind")
-    if not arguments.no_conformance:
-        common.require_tools("bash")
-
-    sides, cflags = common.prepare_sides(arguments)
-    out = arguments.out
-
-    # Timings first and alone: the other steps use every processor.
-    time_report = None
-    lines = {}
-    if not arguments.no_time:
-        samples, lines = measure_times(
-            sides, arguments.rounds, arguments.sample_ms, arguments.cpu
-        )
-        time_report = TimeReport(samples, arguments.time_threshold, arguments.alpha)
-
-    instruction_report = None
-    counts = None
-    if not arguments.no_instructions:
-        counts = common.measure_instructions(
-            sides,
-            ["--iterations-divisor", str(arguments.iterations_divisor)],
-            arguments.jobs,
-        )
-        instruction_report = common.InstructionReport(
-            counts, arguments.instruction_threshold
-        )
-
-    output = None
-    if not arguments.no_conformance:
+    common.require_tools("bash", *([] if arguments.no_instructions else ["valgrind"]))
+    with common.output_directory(arguments) as out:
+        sides = common.prepare(arguments, out)
+        # Timings first and alone: the other steps use every processor.
+        samples, lines = measure_times(sides, arguments.rounds)
+        times = compare_times(samples, arguments.time_threshold)
+        counts = None
+        if not arguments.no_instructions:
+            counts = common.measure_instructions(sides)
         log("comparing the results of the two libraries")
-        output = OutputReport(sides, cflags, arguments.conformance_max_res)
-
-    sizes = {side.label: common.library_size(side) for side in sides}
-    if time_report:
-        write_samples(out, sides, lines)
-    write_json(out, sides, output, time_report, instruction_report, sizes)
-
-    title, subtitle = common.heading(
-        sides, common.compiler_description(sides[1], cflags)
-    )
-    notes = []
-    if output:
-        notes += output.lines()
-    if time_report:
-        notes.append(
-            "Time, median of {} interleaved samples per side: {}".format(
-                arguments.rounds, time_report.summary()
-            )
+        notes = [output_line(sides)]
+        notes.append(time_summary(times, arguments.rounds, arguments.time_threshold))
+        if counts is not None:
+            notes.append(common.instruction_summary(counts))
+        notes += common.size_lines(sides) + common.skipped_lines(sides)
+        if arguments.out:
+            for side in sides:
+                text = "\n".join(lines[side.label]) + "\n"
+                (out / (side.label + ".txt")).write_text(text)
+        header, rows, right = case_table(times, counts)
+        summary = common.heading(sides) + ["- " + note for note in notes]
+        note = (
+            f"Thresholds for flagging is {arguments.time_threshold:g}% clock time "
+            f"or {common.THRESHOLD:g}% instruction count changes. Remember time "
+            'can differ >=20% on a shared machine. The "interval" is the 95% '
+            "confidence interval of the change in time."
         )
-        if arguments.rounds < 4:
-            notes.append(
-                "With fewer than 4 samples per side no difference can reach "
-                "p < 0.05."
-            )
-    if instruction_report:
-        notes.append("Instructions: " + instruction_report.summary())
-        for program, case, label in instruction_report.unmatched:
-            notes.append("{} {} ran only for {}.".format(program, case, label))
-    notes += common.size_lines(sizes) + common.skipped_lines(sides)
-
-    header, rows, right = combined_table(time_report, instruction_report)
-    flagged = [row for row in rows if row[-1]]
-    benchstat = run_benchstat(out) if time_report else None
-
-    text = [title, subtitle, ""] + notes
-    if rows:
-        text += ["", common.text_table(header, rows, right)]
-    if benchstat:
-        text += ["", "benchstat base.txt head.txt", "", benchstat]
-
-    markdown = ["## " + title, "", subtitle, ""]
-    markdown += ["- " + note.strip() for note in notes] + [""]
-    if flagged:
-        markdown += [
-            "### Flagged cases",
-            "",
-            common.markdown_table(header, flagged, right),
-            "",
-        ]
-    if rows:
-        markdown += [
-            "<details><summary>All {} cases</summary>".format(len(rows)),
-            "",
-            common.markdown_table(header, rows, right),
-            "",
-            "</details>",
-            "",
-        ]
-    if benchstat:
-        markdown += [
-            "<details><summary>benchstat base.txt head.txt</summary>",
-            "",
-            "```",
-            benchstat,
-            "```",
-            "",
-            "</details>",
-            "",
-        ]
-    if time_report:
-        markdown += [
-            "Times are flagged at {:g}% and instruction counts at {:g}%: "
-            "times on a shared machine differ by 10 to 30% between runs, "
-            "while instruction counts are repeatable. The interval is the "
-            "95% confidence interval of the change in time.".format(
-                arguments.time_threshold, arguments.instruction_threshold
-            ),
-            "",
-        ]
-    common.emit(arguments, "\n".join(text), "\n".join(markdown))
-
-    if (
-        arguments.fail_on_increase
-        and instruction_report
-        and instruction_report.increases
-    ):
-        return 1
-    return 0
+        common.report(arguments, summary, header, rows, right, ["", note])
+    increased = any("more instructions" in row[-1] for row in rows)
+    return 1 if arguments.fail_on_increase and increased else 0
 
 
 if __name__ == "__main__":
     try:
         sys.exit(main())
     except BenchmarkError as error:
-        log("benchmark_compare: {}".format(error))
+        log(f"benchmark_compare: {error}")
         sys.exit(2)
