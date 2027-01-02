@@ -302,20 +302,17 @@ def instruction_summary(counts):
 
 
 def size_lines(sides):
-    """The change of the code and data of the library, as `size` reports them."""
+    """The change of the size of the library: its code and data, without
+    debug information, as `size` reports them."""
     if shutil.which("size") is None:
         return []
     totals = []
     for side in sides:
         rows = [line.split() for line in run(["size", side.library]).splitlines()[1:]]
-        totals.append([sum(int(row[column]) for row in rows) for column in (0, 1)])
-    lines = []
-    for name, base, head in zip(("code", "data"), *totals):
-        change = format_percent(percent_change(base, head))
-        lines.append(
-            f"Library {name}: {base:,} → {head:,} bytes ({head - base:+,}, {change})."
-        )
-    return lines
+        totals.append(sum(int(row[0]) + int(row[1]) for row in rows))
+    base, head = totals
+    change = format_percent(percent_change(base, head))
+    return [f"Library size: {base:,} → {head:,} bytes ({head - base:+,}, {change})."]
 
 
 def skipped_lines(sides):
@@ -355,13 +352,23 @@ def heading(sides):
     ]
 
 
-def report(arguments, lines):
-    """Prints the report, and appends it to the file given with --markdown."""
-    text = "\n".join(lines) + "\n"
-    sys.stdout.write(text)
+def report(arguments, lines, header, rows, right, footer=()):
+    """Prints the report, and appends it to the file given with --markdown.
+
+    The last column of a row is its flag. The file gets the flagged rows
+    first and the full table folded away.
+    """
+    full = table(header, rows, right)
+    print("\n".join(lines + [""] + full + list(footer)))
     if arguments.markdown:
+        flagged = [row for row in rows if row[-1]]
+        if flagged:
+            lines = lines + ["", "### Flagged benchmarks", ""]
+            lines += table(header, flagged, right)
+        lines = lines + ["", f"<details><summary>All {len(rows)} benchmarks</summary>"]
+        lines += [""] + full + ["", "</details>"] + list(footer)
         with open(arguments.markdown, "a") as file:
-            file.write(text)
+            file.write("\n".join(lines) + "\n")
 
 
 def argument_parser(description):
@@ -434,7 +441,7 @@ def main():
         ]
         lines += ["- " + line for line in skipped_lines(sides)]
         header = ["Program", "Case", "Base", "Head", "Change", "Flag"]
-        report(arguments, lines + [""] + table(header, rows, {2, 3, 4}))
+        report(arguments, lines, header, rows, {2, 3, 4})
     increased = any(row[5].startswith("more") for row in rows)
     return 1 if arguments.fail_on_increase and increased else 0
 

@@ -1,9 +1,9 @@
 name: test-bench-callgrind
 
-# Compares the instructions each benchmark case executes before and after a
-# change, counted by Valgrind's Callgrind. The counts are repeatable on a
-# shared runner where times are not. This is a report in the job summary: it
-# does not fail when a count changes. See scripts/benchmark_callgrind.py.
+# Counts the instructions each benchmark executes before and after a change,
+# using Valgrind's Callgrind, and writes the comparison to the job summary.
+# The job does not fail when a count changes.
+# See scripts/benchmark_callgrind.py.
 
 on:
   push:
