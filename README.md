@@ -137,7 +137,7 @@ make
 make benchmarks
 ```
 
-To measure the effect of a change, run `scripts/benchmark_compare.py <revision>`, which compares the working tree against that revision: results, time and instructions per benchmark case, and library size. See the [testing documentation](./website/docs/core-library/testing.md#benchmarks).
+For more benchmarking, see the [testing documentation](./website/docs/core-library/testing.md#benchmarks).
 
 #### Documentation
 
