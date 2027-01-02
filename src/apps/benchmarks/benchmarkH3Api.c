@@ -27,11 +27,19 @@ LatLng outCoord;
 CellBoundary outBoundary;
 H3Index h;
 
-BENCHMARK(latLngToCell, 10000, { H3_EXPORT(latLngToCell)(&coord, 9, &h); });
+BENCHMARK(latLngToCell, 10000, {
+    H3_EXPORT(latLngToCell)(&coord, 9, &h);
+    benchmarkUse(&h);
+});
 
-BENCHMARK(cellToLatLng, 10000, { H3_EXPORT(cellToLatLng)(hex, &outCoord); });
+BENCHMARK(cellToLatLng, 10000, {
+    H3_EXPORT(cellToLatLng)(hex, &outCoord);
+    benchmarkUse(&outCoord);
+});
 
-BENCHMARK(cellToBoundary, 10000,
-          { H3_EXPORT(cellToBoundary)(hex, &outBoundary); });
+BENCHMARK(cellToBoundary, 10000, {
+    H3_EXPORT(cellToBoundary)(hex, &outBoundary);
+    benchmarkUse(&outBoundary);
+});
 
 END_BENCHMARKS();

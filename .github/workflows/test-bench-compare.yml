@@ -1,0 +1,64 @@
+name: test-bench-compare
+
+# Compares the library before and after a change: its output, the time and
+# the instructions of every benchmark, and its size. Writes the comparison to
+# the job summary. The job does not fail when something gets slower.
+# See scripts/benchmark_compare.py.
+#
+# To fail the job when a benchmark executes at least 1% more instructions,
+# add --fail-on-increase to the command below.
+
+on:
+  push:
+    branches: [master, stable-*]
+  pull_request:
+    branches: [master, stable-*]
+
+permissions:
+  contents: read
+
+jobs:
+  compare:
+    name: Compare benchmarks ${{ matrix.compiler }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      CC: ${{ matrix.compiler }}
+
+    strategy:
+      fail-fast: false
+      matrix:
+        compiler: [clang, gcc]
+
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          # The base revision is built from history.
+          fetch-depth: 0
+
+      - name: Install Valgrind
+        run: |
+          sudo apt update
+          sudo apt-get install valgrind
+
+      - name: Compare with the base revision
+        env:
+          # The pull request's base, or the commit before a push.
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          if ! git cat-file -e "$BASE^{commit}" 2>/dev/null; then
+            echo "No base revision to compare against." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          scripts/benchmark_compare.py "$BASE" \
+            --out "$RUNNER_TEMP/benchmarks" \
+            --markdown "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v6
+        with:
+          # The samples, in the Go benchmark format, for benchstat.
+          name: benchmark-samples-${{ matrix.compiler }}
+          path: |
+            ${{ runner.temp }}/benchmarks/base.txt
+            ${{ runner.temp }}/benchmarks/head.txt
+          if-no-files-found: ignore

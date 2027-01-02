@@ -28,6 +28,7 @@
         BENCHMARK(linked_##NAME, ITERS, {                                   \
             LinkedGeoPolygon lmpoly;                                        \
             H3_EXPORT(cellsToLinkedMultiPolygon)(cells, numCells, &lmpoly); \
+            benchmarkUse(&lmpoly);                                          \
             H3_EXPORT(destroyLinkedMultiPolygon)(&lmpoly);                  \
         });                                                                 \
     } while (0)
@@ -37,6 +38,7 @@
         BENCHMARK(direct_##NAME, ITERS, {                            \
             GeoMultiPolygon mpoly;                                   \
             H3_EXPORT(cellsToMultiPolygon)(cells, numCells, &mpoly); \
+            benchmarkUse(&mpoly);                                    \
             H3_EXPORT(destroyGeoMultiPolygon)(&mpoly);               \
         });                                                          \
     } while (0)

@@ -40,9 +40,55 @@ H3 uses preprocessor macros borrowed from [SQLite's testing methodology](https:/
 
 ## Benchmarks
 
-H3 uses benchmarks to offer a comparison of the library's performance between revisions.
+H3 uses benchmarks to offer a comparison of the library's performance between revisions. The benchmark programs are in `src/apps/benchmarks`. Build with `CMAKE_BUILD_TYPE=Release` and run them all with `make benchmarks`, or run one program from `build/bin`.
 
-Benchmarks are automatically run on Linux x64 with Clang and GCC compilers for each commit in Github Actions.
+Each program times a list of cases. For each case it finds how many iterations take about 50 milliseconds, then times that many iterations 10 times. Each of those samples is printed as a line of the [Go benchmark format](https://go.dev/design/14313-benchmark-format), followed by a summary of the case:
+
+```
+BenchmarkLatLngToCell 218389 229.39 ns/op
+...
+# latLngToCell: median 228.96 ns/op, min 227.74, max 231.19, 10 samples
+```
+
+Tools that read the format, such as [benchstat](https://pkg.go.dev/golang.org/x/perf/cmd/benchstat), can compare the output of two runs. `--samples` and `--sample-ms` change the number and the length of the samples, and `--help` lists all options.
+
+When adding a case, pass every result to `benchmarkUse`, so that the compiler cannot remove the code that computes it:
+
+```c
+BENCHMARK(cellToLatLng, 10000, {
+    H3_EXPORT(cellToLatLng)(cell, &out);
+    benchmarkUse(&out);
+});
+```
+
+`benchmarkH3Api` times the indexing functions on one input. `benchmarkIndexing` times them on sets of inputs with a fixed seed: points spread over the globe, points in one city, and points near pentagons, at several resolutions. Prefer the latter when judging a change to those functions, as a processor predicts the branches of a single repeated input perfectly.
+
+### Comparing two revisions
+
+A time means little on its own, and two runs of a benchmark made at different times on a shared machine often differ by more than the change being measured. To measure a change, run:
+
+```
+scripts/benchmark_compare.py master
+```
+
+This compares `master` with the working tree. For both revisions the library is built with identical compiler flags. The benchmark programs themselves come from the current working tree. To compare two revisions with each other, without the working tree, give both on the command line, the base first: `scripts/benchmark_compare.py master my-branch`.
+
+The report has four parts:
+
+* **Output**: the [conformance generator](https://github.com/uber/h3/blob/master/dev-docs/conformance.md) runs with both libraries and what it writes is compared exactly, so that a change in speed is never shown without the change in results that may explain it. This covers the digests of the discrete results of every cell at coarse resolutions, and sampled results including coordinates. A difference in the last digits of a coordinate is reported too; the conformance tests decide whether it is within tolerance.
+* **Time**: the programs run alternately for the two libraries, 10 times each. For every case the report gives the median time of each, the change, a 95% confidence interval for the change, and the p-value of the Mann-Whitney U test (the same test benchstat uses).
+* **Instructions**: [Callgrind](https://valgrind.org/docs/manual/cl-manual.html) counts instructions executed between the `benchmarkCaseBegin` and `benchmarkCaseEnd` markers of `benchmark.h`. (Not clock timing.)
+* **Size**: the code and data of the two static libraries.
+
+Read the time and the instruction count of a case together:
+
+* Times vary. On a hosted CI runner they differ by 10 to 30% between runs, so a time is only flagged when its median changes by at least 20% with p below 0.05. On a quiet machine smaller changes can be trusted; pass a lower `--time-threshold`, and more `--rounds` for a narrower interval. With 100 cases, about 5 have p below 0.05 by chance.
+* Instruction counts are flagged when they change by 1%. They indicate that a change in code happens, and can show that it is algorithmically performing less work. That said, instruction counts do not prove a branch is faster or slower. Other effects such as cache, branch prediction, and the speed of instructions can still dominate.
+* A case can get several percent faster or slower without executing different instructions, because a change elsewhere in the library moved its code to other addresses. If the time of a case changes and its instruction count does not, the change is unlikely to be one to rely on.
+
+In practice this is Linux only. This script requires Python 3.8 (no extra dependencies). Builds are made in a temporary directory. `--out DIR` keeps them in `DIR`, along with the samples as `base.txt` and `head.txt` in the Go benchmark format, for `benchstat base.txt head.txt`. `scripts/benchmark_callgrind.py` runs the instruction counts alone, which takes about a minute.
+
+The comparison runs for each pull request in Github Actions, against the base of the pull request, with Clang and GCC. The result is in the summary of the `test-bench-compare` job.
 
 ## Fuzzers
 

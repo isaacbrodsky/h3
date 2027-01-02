@@ -38,6 +38,7 @@ static void doResSum(int res, bool print) {
     if (print) {
         printf("res: %d, diff: %e\n", res, diff);
     }
+    benchmarkUse(&diff);
 }
 
 BEGIN_BENCHMARKS();

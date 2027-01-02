@@ -234,6 +234,7 @@ set(OTHER_SOURCE_FILES
     src/apps/testapps/testCellToParent.c
     src/apps/testapps/testH3Index.c
     src/apps/testapps/testH3IndexInternal.c
+    src/apps/testapps/testFaceIjkInternal.c
     src/apps/testapps/mkRandGeoBoundary.c
     src/apps/testapps/testLatLngToCell.c
     src/apps/testapps/testH3NeighborRotations.c
@@ -334,6 +335,7 @@ set(OTHER_SOURCE_FILES
     src/apps/benchmarks/benchmarkVertex.c
     src/apps/benchmarks/benchmarkIsValidCell.c
     src/apps/benchmarks/benchmarkH3Api.c
+    src/apps/benchmarks/benchmarkIndexing.c
     src/apps/benchmarks/benchmarkArea.c)
 
 set(ALL_SOURCE_FILES
@@ -714,6 +716,7 @@ if(BUILD_BENCHMARKS)
     endmacro()
 
     add_h3_benchmark(benchmarkH3Api src/apps/benchmarks/benchmarkH3Api.c)
+    add_h3_benchmark(benchmarkIndexing src/apps/benchmarks/benchmarkIndexing.c)
     add_h3_benchmark(benchmarkGridDiskCells
                      src/apps/benchmarks/benchmarkGridDiskCells.c)
     add_h3_benchmark(benchmarkGridPathCells

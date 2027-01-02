@@ -151,6 +151,7 @@ BENCHMARK(polygonToCellsSF, 500, {
     H3_EXPORT(maxPolygonToCellsSize)(&sfGeoPolygon, 9, 0, &numHexagons);
     hexagons = calloc(numHexagons, sizeof(H3Index));
     H3_EXPORT(polygonToCells)(&sfGeoPolygon, 9, 0, hexagons);
+    benchmarkUse(hexagons);
     free(hexagons);
 });
 
@@ -158,6 +159,7 @@ BENCHMARK(polygonToCellsAlameda, 500, {
     H3_EXPORT(maxPolygonToCellsSize)(&alamedaGeoPolygon, 9, 0, &numHexagons);
     hexagons = calloc(numHexagons, sizeof(H3Index));
     H3_EXPORT(polygonToCells)(&alamedaGeoPolygon, 9, 0, hexagons);
+    benchmarkUse(hexagons);
     free(hexagons);
 });
 
@@ -165,6 +167,7 @@ BENCHMARK(polygonToCellsSouthernExpansion, 10, {
     H3_EXPORT(maxPolygonToCellsSize)(&southernGeoPolygon, 9, 0, &numHexagons);
     hexagons = calloc(numHexagons, sizeof(H3Index));
     H3_EXPORT(polygonToCells)(&southernGeoPolygon, 9, 0, hexagons);
+    benchmarkUse(hexagons);
     free(hexagons);
 });
 
@@ -172,6 +175,7 @@ BENCHMARK(polygonToCellsCircle4000VertsRes4, 100, {
     H3_EXPORT(maxPolygonToCellsSize)(&circleGeoPolygon, 4, 0, &numHexagons);
     hexagons = calloc(numHexagons, sizeof(H3Index));
     H3_EXPORT(polygonToCells)(&circleGeoPolygon, 4, 0, hexagons);
+    benchmarkUse(hexagons);
     free(hexagons);
 });
 
@@ -179,11 +183,13 @@ BENCHMARK(polygonToCellsCircle4000VertsRes5, 100, {
     H3_EXPORT(maxPolygonToCellsSize)(&circleGeoPolygon, 5, 0, &numHexagons);
     hexagons = calloc(numHexagons, sizeof(H3Index));
     H3_EXPORT(polygonToCells)(&circleGeoPolygon, 5, 0, hexagons);
+    benchmarkUse(hexagons);
     free(hexagons);
 });
 
 BENCHMARK(maxPolygonToCellsSizeSF, 10000, {
     H3_EXPORT(maxPolygonToCellsSize)(&sfGeoPolygon, 9, 0, &numHexagons);
+    benchmarkUse(&numHexagons);
 });
 
 END_BENCHMARKS();

@@ -145,40 +145,48 @@ H3Index *hexagons;
 
 for (int res = 0; res < MAX_RES + 1; res++) {
 
-  printf("Res %d", res);
+  char name[64];
 
-  BENCHMARK(polygonToCells_AllCountries1, 5, {
+  snprintf(name, sizeof(name), "polygonToCells_AllCountries1/res=%d", res);
+  BENCHMARK_NAMED(name, 5, {
     for (int index = 0; index < ${polygons.length}; index++) {
       H3_EXPORT(maxPolygonToCellsSize)(&COUNTRIES[index], res, CONTAINMENT_CENTER, &numHexagons);
       hexagons = calloc(numHexagons, sizeof(H3Index));
       H3_EXPORT(polygonToCells)(&COUNTRIES[index], res, CONTAINMENT_CENTER, hexagons);
+      benchmarkUse(hexagons);
       free(hexagons);
     }
   });
 
-  BENCHMARK(polygonToCells_AllCountries2, 5, {
+  snprintf(name, sizeof(name), "polygonToCells_AllCountries2/res=%d", res);
+  BENCHMARK_NAMED(name, 5, {
     for (int index = 0; index < ${polygons.length}; index++) {
       H3_EXPORT(maxPolygonToCellsSizeExperimental)(&COUNTRIES[index], res, CONTAINMENT_CENTER, &numHexagons);
       hexagons = calloc(numHexagons, sizeof(H3Index));
       H3_EXPORT(polygonToCellsExperimental)(&COUNTRIES[index], res, CONTAINMENT_CENTER, numHexagons, hexagons);
+      benchmarkUse(hexagons);
       free(hexagons);
     }
   });
 
-  BENCHMARK(polygonToCells_AllCountries3, 5, {
+  snprintf(name, sizeof(name), "polygonToCells_AllCountries3/res=%d", res);
+  BENCHMARK_NAMED(name, 5, {
     for (int index = 0; index < ${polygons.length}; index++) {
       H3_EXPORT(maxPolygonToCellsSizeExperimental)(&COUNTRIES[index], res, CONTAINMENT_CENTER, &numHexagons);
       hexagons = calloc(numHexagons, sizeof(H3Index));
       H3_EXPORT(polygonToCellsExperimental)(&COUNTRIES[index], res, CONTAINMENT_FULL, numHexagons, hexagons);
+      benchmarkUse(hexagons);
       free(hexagons);
     }
   });
 
-  BENCHMARK(polygonToCells_AllCountries4, 5, {
+  snprintf(name, sizeof(name), "polygonToCells_AllCountries4/res=%d", res);
+  BENCHMARK_NAMED(name, 5, {
     for (int index = 0; index < ${polygons.length}; index++) {
       H3_EXPORT(maxPolygonToCellsSizeExperimental)(&COUNTRIES[index], res, CONTAINMENT_CENTER, &numHexagons);
       hexagons = calloc(numHexagons, sizeof(H3Index));
       H3_EXPORT(polygonToCellsExperimental)(&COUNTRIES[index], res, CONTAINMENT_OVERLAPPING, numHexagons, hexagons);
+      benchmarkUse(hexagons);
       free(hexagons);
     }
   });
