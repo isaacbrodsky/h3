@@ -468,15 +468,14 @@ def main():
                 text = "\n".join(lines[side.label]) + "\n"
                 (out / (side.label + ".txt")).write_text(text)
         header, rows, right = case_table(times, counts)
-        report = common.heading(sides) + ["- " + note for note in notes]
-        report += [""] + common.table(header, rows, right)
+        summary = common.heading(sides) + ["- " + note for note in notes]
         note = (
             f"Thresholds for flagging is {arguments.time_threshold:g}% clock time "
             f"or {common.THRESHOLD:g}% instruction count changes. Remember time "
             'can differ >=20% on a shared machine. The "interval" is the 95% '
             "confidence interval of the change in time."
         )
-        common.report(arguments, report + ["", note])
+        common.report(arguments, summary, header, rows, right, ["", note])
     increased = any("more instructions" in row[-1] for row in rows)
     return 1 if arguments.fail_on_increase and increased else 0
 

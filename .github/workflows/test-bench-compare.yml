@@ -1,16 +1,12 @@
 name: test-bench-compare
 
-# Compares the performance of the library before and after a change: the
-# conformance digests, the time and the instructions of every benchmark case,
-# and the size of the library. See scripts/benchmark_compare.py.
+# Compares the library before and after a change: its output, the time and
+# the instructions of every benchmark, and its size. Writes the comparison to
+# the job summary. The job does not fail when something gets slower.
+# See scripts/benchmark_compare.py.
 #
-# This is a report in the job summary. It does not fail when something gets
-# slower:
-#
-# - Times on a hosted runner differ by 10 to 30% between runs, so a time is
-#   only flagged when its median changes by 20%.
-# - Instruction counts are repeatable and are flagged at 1%. To make them a
-#   gate, add --fail-on-increase to the command below.
+# To fail the job when a benchmark executes at least 1% more instructions,
+# add --fail-on-increase to the command below.
 
 on:
   push:
