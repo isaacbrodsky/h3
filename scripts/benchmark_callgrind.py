@@ -20,25 +20,22 @@
 BASE and HEAD are git revisions. Without HEAD, the working tree is compared
 against BASE, uncommitted changes included.
 
-For each revision the library is built from that revision's sources with
-identical compiler flags. The benchmark programs are always the ones in this
-working tree, compiled against each library, so that both sides run the same
-cases with the same inputs and only the library differs. Each program runs
-once under Valgrind's Callgrind, which counts the instructions executed
-between the benchmarkCaseBegin and benchmarkCaseEnd markers of benchmark.h.
+For both revisions the library is built with identical compiler flags. The
+benchmark programs themselves come from the current working tree. Both are
+run once under Valgrind's Callgrind.
 
-Instruction counts are repeatable where times are not, so one run per side is
-enough and a shared CI runner can be used. They show that a code path does
-more or less work. They do not say how much faster or slower it is: cache
-misses, branch mispredictions and slow instructions change the time without
-changing the count. Use them to detect a change, and timings to size it.
+Callgrind counts instructions executed between the benchmarkCaseBegin and
+benchmarkCaseEnd markers of benchmark.h. (Not clock timing.) Instruction
+counts indicate that a change in code happens, and can show that it is
+algorithmically performing less work. That said, instruction counts do NOT
+prove a branch is faster or slower. Other effects such as cache, branch
+prediction, and the speed of instructions can still dominate.
 
-Counts include the C library's math functions, so they are comparable only
-between two builds made on the same machine by one run of this script.
+Counts are only comparable between two builds made on the same machine with
+the same C library, etc.
 
-Needs git, cmake, a C compiler and valgrind. Linux only in practice, as
-Valgrind does not run on Windows or on recent macOS. Python 3.8 or later, no
-packages.
+In practice this is Linux only. This script requires Python 3.8 (no extra
+deps).
 """
 
 import argparse
