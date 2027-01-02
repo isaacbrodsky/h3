@@ -29,11 +29,26 @@ if (H3_EXPORT(cellToChildrenSize)(hex, 14, &outSz)) {
 }
 H3Index *out = calloc(outSz, sizeof(H3Index));
 
-BENCHMARK(cellToChildren1, 10000, { H3_EXPORT(cellToChildren)(hex, 10, out); });
-BENCHMARK(cellToChildren2, 10000, { H3_EXPORT(cellToChildren)(hex, 11, out); });
-BENCHMARK(cellToChildren3, 10000, { H3_EXPORT(cellToChildren)(hex, 12, out); });
-BENCHMARK(cellToChildren4, 10000, { H3_EXPORT(cellToChildren)(hex, 13, out); });
-BENCHMARK(cellToChildren5, 10000, { H3_EXPORT(cellToChildren)(hex, 14, out); });
+BENCHMARK(cellToChildren1, 10000, {
+    H3_EXPORT(cellToChildren)(hex, 10, out);
+    benchmarkUse(out);
+});
+BENCHMARK(cellToChildren2, 10000, {
+    H3_EXPORT(cellToChildren)(hex, 11, out);
+    benchmarkUse(out);
+});
+BENCHMARK(cellToChildren3, 10000, {
+    H3_EXPORT(cellToChildren)(hex, 12, out);
+    benchmarkUse(out);
+});
+BENCHMARK(cellToChildren4, 10000, {
+    H3_EXPORT(cellToChildren)(hex, 13, out);
+    benchmarkUse(out);
+});
+BENCHMARK(cellToChildren5, 10000, {
+    H3_EXPORT(cellToChildren)(hex, 14, out);
+    benchmarkUse(out);
+});
 
 free(out);
 

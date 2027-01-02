@@ -29,12 +29,14 @@ H3_EXPORT(originToDirectedEdges)(hex, edges);
 BENCHMARK(directedEdgeToBoundary, 10000, {
     for (int i = 0; i < 6; i++) {
         H3_EXPORT(directedEdgeToBoundary)(edges[i], &outBoundary);
+        benchmarkUse(&outBoundary);
     }
 });
 
 BENCHMARK(reverseDirectedEdge, 10000, {
     for (int i = 0; i < 6; i++) {
         H3_EXPORT(reverseDirectedEdge)(edges[i], &outEdge);
+        benchmarkUse(&outEdge);
     }
 });
 

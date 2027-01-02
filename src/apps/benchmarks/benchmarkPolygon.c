@@ -135,16 +135,24 @@ largeGeoLoop.numVerts = 90;
 largeGeoLoop.verts = largeVerts;
 bboxFromGeoLoop(&largeGeoLoop, &largeBBox);
 
-BENCHMARK(pointInsideGeoLoopSmall, 100000,
-          { pointInsideGeoLoop(&smallGeoLoop, &smallBBox, &coord); });
+BENCHMARK(pointInsideGeoLoopSmall, 100000, {
+    bool inside = pointInsideGeoLoop(&smallGeoLoop, &smallBBox, &coord);
+    benchmarkUse(&inside);
+});
 
-BENCHMARK(pointInsideGeoLoopLarge, 100000,
-          { pointInsideGeoLoop(&largeGeoLoop, &largeBBox, &coord); });
+BENCHMARK(pointInsideGeoLoopLarge, 100000, {
+    bool inside = pointInsideGeoLoop(&largeGeoLoop, &largeBBox, &coord);
+    benchmarkUse(&inside);
+});
 
-BENCHMARK(bboxFromGeoLoopSmall, 100000,
-          { bboxFromGeoLoop(&smallGeoLoop, &smallBBox); });
+BENCHMARK(bboxFromGeoLoopSmall, 100000, {
+    bboxFromGeoLoop(&smallGeoLoop, &smallBBox);
+    benchmarkUse(&smallBBox);
+});
 
-BENCHMARK(bboxFromGeoLoopLarge, 100000,
-          { bboxFromGeoLoop(&largeGeoLoop, &largeBBox); });
+BENCHMARK(bboxFromGeoLoopLarge, 100000, {
+    bboxFromGeoLoop(&largeGeoLoop, &largeBBox);
+    benchmarkUse(&largeBBox);
+});
 
 END_BENCHMARKS();

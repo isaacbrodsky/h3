@@ -129,6 +129,7 @@ BENCHMARK(polygonToCellsSF_Center, 500, {
     hexagons = calloc(numHexagons, sizeof(H3Index));
     H3_EXPORT(polygonToCellsExperimental)
     (&sfGeoPolygon, 9, CONTAINMENT_CENTER, numHexagons, hexagons);
+    benchmarkUse(hexagons);
     free(hexagons);
 });
 
@@ -138,6 +139,7 @@ BENCHMARK(polygonToCellsSF_Full, 500, {
     hexagons = calloc(numHexagons, sizeof(H3Index));
     H3_EXPORT(polygonToCellsExperimental)
     (&sfGeoPolygon, 9, CONTAINMENT_FULL, numHexagons, hexagons);
+    benchmarkUse(hexagons);
     free(hexagons);
 });
 
@@ -147,6 +149,7 @@ BENCHMARK(polygonToCellsSF_Overlapping, 500, {
     hexagons = calloc(numHexagons, sizeof(H3Index));
     H3_EXPORT(polygonToCellsExperimental)
     (&sfGeoPolygon, 9, CONTAINMENT_OVERLAPPING, numHexagons, hexagons);
+    benchmarkUse(hexagons);
     free(hexagons);
 });
 
@@ -156,6 +159,7 @@ BENCHMARK(polygonToCellsAlameda_Center, 500, {
     hexagons = calloc(numHexagons, sizeof(H3Index));
     H3_EXPORT(polygonToCellsExperimental)
     (&alamedaGeoPolygon, 9, CONTAINMENT_CENTER, numHexagons, hexagons);
+    benchmarkUse(hexagons);
     free(hexagons);
 });
 
@@ -165,6 +169,7 @@ BENCHMARK(polygonToCellsAlameda_Full, 500, {
     hexagons = calloc(numHexagons, sizeof(H3Index));
     H3_EXPORT(polygonToCellsExperimental)
     (&alamedaGeoPolygon, 9, CONTAINMENT_FULL, numHexagons, hexagons);
+    benchmarkUse(hexagons);
     free(hexagons);
 });
 
@@ -174,6 +179,7 @@ BENCHMARK(polygonToCellsAlameda_Overlapping, 500, {
     hexagons = calloc(numHexagons, sizeof(H3Index));
     H3_EXPORT(polygonToCellsExperimental)
     (&alamedaGeoPolygon, 9, CONTAINMENT_OVERLAPPING, numHexagons, hexagons);
+    benchmarkUse(hexagons);
     free(hexagons);
 });
 
@@ -183,6 +189,7 @@ BENCHMARK(polygonToCellsSouthernExpansion_Center, 10, {
     hexagons = calloc(numHexagons, sizeof(H3Index));
     H3_EXPORT(polygonToCellsExperimental)
     (&southernGeoPolygon, 9, CONTAINMENT_CENTER, numHexagons, hexagons);
+    benchmarkUse(hexagons);
     free(hexagons);
 });
 
@@ -192,6 +199,7 @@ BENCHMARK(polygonToCellsSouthernExpansion_Full, 10, {
     hexagons = calloc(numHexagons, sizeof(H3Index));
     H3_EXPORT(polygonToCellsExperimental)
     (&southernGeoPolygon, 9, CONTAINMENT_FULL, numHexagons, hexagons);
+    benchmarkUse(hexagons);
     free(hexagons);
 });
 
@@ -201,6 +209,7 @@ BENCHMARK(polygonToCellsSouthernExpansion_Overlapping, 10, {
     hexagons = calloc(numHexagons, sizeof(H3Index));
     H3_EXPORT(polygonToCellsExperimental)
     (&southernGeoPolygon, 9, CONTAINMENT_OVERLAPPING, numHexagons, hexagons);
+    benchmarkUse(hexagons);
     free(hexagons);
 });
 

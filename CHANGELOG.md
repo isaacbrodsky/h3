@@ -10,6 +10,8 @@ The public API of this library consists of the functions declared in file
 - Added `edgeToVertexes` to H3 CLI. (#1324)
 
 ### Changed
+- Benchmark programs calibrate each sample to a fixed time, take 10 samples of each case, and print the Go benchmark format, in nanoseconds per iteration instead of microseconds. Added `benchmarkIndexing`, with seeded sets of inputs for the indexing functions.
+- Added `scripts/benchmark_compare.py`, which compares two revisions (conformance digests, time and instructions per benchmark case, library size), and a CI job that reports it for each pull request. `scripts/benchmark_callgrind.py` compares the instruction counts alone.
 - `latLngToCell` is faster at finer resolutions: `_upAp7` and `_upAp7r` round with integer arithmetic instead of `lround`. (#1345)
 
 ### Fixed
